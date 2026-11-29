@@ -17,5 +17,8 @@
     "lint": "eslint src",
     "test": "vitest run --passWithNoTests"
   },
-  "dependencies": {}
+  "dependencies": {
+    "@obdavi/contracts": "workspace:*",
+    "@obdavi/domain": "workspace:*"
+  }
 }

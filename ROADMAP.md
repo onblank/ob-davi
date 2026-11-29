@@ -34,7 +34,14 @@ network. The [v1 scope](docs/V1_SCOPE.md) defines the supported product capabili
 - [ ] **1.2 — Project creation, open and migrations.** Implement create/open/save/reopen against
       the [project format](docs/PROJECT_FORMAT.md). Exercise actual DuckDB migrations on fresh and
       existing projects, fail safely on incompatible or damaged files and verify an interrupted write
-      leaves the last valid project usable.
+      leaves the last valid project usable. The desktop now creates a real DuckDB-backed `.obdavi`
+      file, applies versioned migrations, writes portable project identity metadata and reopens the
+      same project through the native file dialog. Creation uses a staging file and will not replace
+      existing data; open validates metadata before migrations and keeps the current project active
+      on failure. Six real-DuckDB tests cover fresh creation/reopen, migration from an older schema,
+      damaged files, path collisions, future format rejection and transactional migration rollback.
+      Type checks and the Electron desktop build pass; keep this item open until the PR is integrated
+      and validated on `dev`.
 - [ ] **1.3 — Local settings and relocation.** Reopen a copied project on another machine/profile.
       Verify recents, explicit relinking and the separation of portable project data from local
       settings, credentials and machine paths.
