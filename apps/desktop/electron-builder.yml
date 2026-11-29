@@ -12,6 +12,10 @@ extraResources:
     to: project-migrations
     filter:
       - '*.sql'
+  - from: ../../packages/db-sqlite/migrations
+    to: local-migrations
+    filter:
+      - '*.sql'
 fileAssociations:
   - ext: obdavi
     name: OB-DaVi Project

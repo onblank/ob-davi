@@ -32,6 +32,20 @@ Machine-local SQLite:
 
 If a source cannot be found on another machine, the current project snapshot remains usable. The UI can offer `Relink source` or `Keep current snapshot`.
 
+## Portable identity and local application state
+
+The DuckDB project owns its UUID, display name, format version and portable project contents. A copy
+of the file keeps the same identity. The desktop stores recent project paths and other
+machine-specific preferences in `userData/obdavi-local.sqlite`; these paths are never written into
+the `.obdavi` file and are not exposed by the renderer's recents API.
+
+When a recent path no longer exists, the desktop asks the user to locate the moved project and
+checks that its UUID matches the recent item before switching the active project. Choosing a
+different file leaves the current project open. Removing a recent item only removes the local
+reference and does not delete the project file. Source-specific relinking is separate and becomes
+available alongside the source profile/import workflows; the current project lifecycle only handles
+moving or copying the project file itself.
+
 ## Autosave
 
 Authoring changes are persisted transactionally to `.obdavi`. The project is not a giant unsaved React document.
