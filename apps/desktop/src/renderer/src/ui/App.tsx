@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { ProjectSession } from '@obdavi/contracts';
+import { useEffect, useState } from 'react';
+import type { ProjectSession, RecentProject } from '@obdavi/contracts';
 import obDaviLogo from '../../assets/brand/ob-davi-logo.svg';
 import poweredBy from '../../assets/brand/powered-by-onblank.svg';
 
@@ -20,14 +20,36 @@ const sources = [
 export function App() {
   const [session, setSession] = useState<ProjectSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recents, setRecents] = useState<RecentProject[]>([]);
+
+  async function refreshRecents() {
+    try {
+      setRecents(await window.obDavi.getRecentProjects());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load recent projects.');
+    }
+  }
+
+  useEffect(() => {
+    void refreshRecents();
+  }, []);
+
+  function acceptSession(result: ProjectSession | null) {
+    if (!result) return;
+    setSession(result);
+    setWarning(result.recentWarning);
+    void refreshRecents();
+  }
 
   async function createProject() {
     setError(null);
+    setWarning(null);
     setBusy(true);
     try {
       const result = await window.obDavi.createProject();
-      if (result) setSession(result);
+      acceptSession(result);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not create the project.');
     } finally {
@@ -37,14 +59,38 @@ export function App() {
 
   async function openProject() {
     setError(null);
+    setWarning(null);
     setBusy(true);
     try {
       const result = await window.obDavi.openProject();
-      if (result) setSession(result);
+      acceptSession(result);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not open the project.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function openRecent(projectId: string) {
+    setError(null);
+    setWarning(null);
+    setBusy(true);
+    try {
+      acceptSession(await window.obDavi.openRecentProject(projectId));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not open the recent project.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeRecent(projectId: string) {
+    setError(null);
+    try {
+      await window.obDavi.removeRecentProject(projectId);
+      await refreshRecents();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not remove the recent item.');
     }
   }
 
@@ -102,6 +148,11 @@ export function App() {
             {error}
           </p>
         )}
+        {warning && (
+          <p className="warning-banner" role="status">
+            {warning}
+          </p>
+        )}
 
         {!session ? (
           <section className="welcome-grid">
@@ -132,6 +183,42 @@ export function App() {
                 usable offline.
               </p>
             </article>
+            {recents.length > 0 && (
+              <article className="recent-card">
+                <div className="recent-heading">
+                  <div>
+                    <p className="eyebrow">On this device</p>
+                    <h3>Recent projects</h3>
+                  </div>
+                </div>
+                <ul className="recent-list">
+                  {recents.map((recent) => (
+                    <li key={recent.projectId}>
+                      <button
+                        className="recent-open"
+                        onClick={() => void openRecent(recent.projectId)}
+                        disabled={busy}
+                      >
+                        <strong>{recent.displayName}</strong>
+                        <span>Opened {new Date(recent.lastOpenedAt).toLocaleString()}</span>
+                      </button>
+                      <button
+                        className="recent-remove"
+                        onClick={() => void removeRecent(recent.projectId)}
+                        disabled={busy}
+                        aria-label={`Remove ${recent.displayName} from recents`}
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="hint">
+                  If a project was moved, choose its new file location. Removing it here never
+                  deletes the project file.
+                </p>
+              </article>
+            )}
           </section>
         ) : (
           <section className="workspace-grid">

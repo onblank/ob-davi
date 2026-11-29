@@ -240,6 +240,9 @@ importers:
       '@obdavi/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@obdavi/db-sqlite':
+        specifier: workspace:*
+        version: link:../../packages/db-sqlite
       '@obdavi/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -322,9 +325,19 @@ importers:
 
   packages/db-sqlite:
     dependencies:
+      '@obdavi/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@obdavi/domain':
+        specifier: workspace:*
+        version: link:../domain
       better-sqlite3:
         specifier: 13.0.3
         version: 13.0.3
+    devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^9.6.0
+        version: 9.6.0
 
   packages/domain:
     dependencies:
@@ -373,15 +386,15 @@ importers:
 
   packages/project-duckdb:
     dependencies:
+      '@duckdb/node-api':
+        specifier: 1.5.6-r.1
+        version: 1.5.6-r.1
       '@obdavi/contracts':
         specifier: workspace:*
         version: link:../contracts
       '@obdavi/domain':
         specifier: workspace:*
         version: link:../domain
-      '@duckdb/node-api':
-        specifier: 1.5.6-r.1
-        version: 1.5.6-r.1
 
   packages/query-engine: {}
 
@@ -1731,6 +1744,12 @@ packages:
       }
     cpu: [arm64]
     os: [win32]
+
+  '@types/better-sqlite3@9.6.0':
+    resolution:
+      {
+        integrity: sha512-ZEEwBSgMu7GYJOynoagg5X9JbxfL6dTJDsgViJIqh67jV44kyOr9RXfmFjLK5rzC4MWssP06t9hu/JwGDnUbCg==,
+      }
 
   '@types/cacheable-request@6.0.3':
     resolution:
@@ -5886,6 +5905,10 @@ snapshots:
 
   '@turbo/windows-arm64@2.11.2':
     optional: true
+
+  '@types/better-sqlite3@9.6.0':
+    dependencies:
+      '@types/node': 26.6.3
 
   '@types/cacheable-request@6.0.3':
     dependencies:
