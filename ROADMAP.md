@@ -50,7 +50,7 @@ network. The [v1 scope](docs/V1_SCOPE.md) defines the supported product capabili
       Recent removal never deletes the project. Local schema upgrades and per-profile recents are
       covered by tests. The renderer receives no local path from the recents API. Source connection
       relinking remains for 2.3/2.4, after source profiles and imported snapshots exist; no source
-      relink UI is claimed by this iteration. PR: pending.
+      relink UI is claimed by this iteration. Stacked PR: #24.
 
 **Exit:** an actual project opens after restart, relocation and supported upgrades, with its
 contents intact when sources are unavailable.
