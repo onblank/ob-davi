@@ -70,7 +70,7 @@ contents intact when sources are unavailable.
       enters the `.obdavi` file. Tests import a real CSV, remove the original, reopen the portable
       project and read its saved values. Parser tests cover delimiter/header handling, inferred types
       and Windows-1252 fallback. A DuckDB integration test cancels during row streaming and verifies
-      that both raw tables and dataset metadata are rolled back. PR: pending.
+      that both raw tables and dataset metadata are rolled back. PR #25 is stacked on #24.
 - [ ] **2.2 — Remaining file adapters.** Add and verify Excel, JSON/JSONL/NDJSON,
       Parquet, Arrow/Feather, SQLite and DuckDB, plus text PDF. Cover multi-object discovery and apply
       the [PDF confidence policy](docs/PDF_EXTRACTION.md) before publishing extracted results.
