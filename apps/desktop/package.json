@@ -15,6 +15,7 @@
     "@obdavi/application": "workspace:*",
     "@obdavi/contracts": "workspace:*",
     "@obdavi/db-sqlite": "workspace:*",
+    "@obdavi/importers": "workspace:*",
     "@obdavi/domain": "workspace:*",
     "@obdavi/project-duckdb": "workspace:*",
     "date-fns": "4.4.0",

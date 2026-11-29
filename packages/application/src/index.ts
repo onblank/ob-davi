@@ -1,4 +1,11 @@
-import type { ProjectRecentsStore, ProjectStore } from '@obdavi/contracts';
+import type {
+  DelimitedTextImporter,
+  DelimitedTextPreview,
+  ProjectRecentsStore,
+  ProjectStore,
+  SourceRelinksStore,
+} from '@obdavi/contracts';
+import type { FieldDataType } from '@obdavi/domain';
 import { normalizeProjectName } from '@obdavi/domain';
 
 export class CreateProject {
@@ -39,5 +46,60 @@ export class OpenProject {
         error instanceof Error ? error.message : 'The project could not be added to Recents.';
     }
     return { project, recentWarning };
+  }
+}
+
+export class ImportDelimitedText {
+  constructor(
+    private readonly projects: ProjectStore,
+    private readonly importer: DelimitedTextImporter,
+    private readonly sourceRelinks: SourceRelinksStore,
+  ) {}
+
+  async preview(
+    filePath: string,
+    options?: Parameters<DelimitedTextImporter['preview']>[1],
+  ): Promise<DelimitedTextPreview> {
+    return this.importer.preview(filePath, options);
+  }
+
+  async execute(
+    projectId: string,
+    filePath: string,
+    preview: DelimitedTextPreview,
+    fieldTypes: Readonly<Record<string, FieldDataType>>,
+    signal?: AbortSignal,
+  ) {
+    const activeProject = await this.projects.getMetadata();
+    if (!activeProject || activeProject.id !== projectId)
+      throw new Error('The active project changed. Reopen the import preview and try again.');
+
+    const dataset = await this.projects.importDelimitedFile(
+      preview,
+      fieldTypes,
+      this.importer.streamRows(filePath, {
+        delimiter: preview.delimiter,
+        hasHeader: preview.hasHeader,
+        columnCount: preview.columns.length,
+        fileSize: preview.fileSize,
+        modifiedAt: preview.modifiedAt,
+        encoding: preview.encoding,
+        ...(signal ? { signal } : {}),
+      }),
+      signal,
+    );
+    let relinkWarning: string | null = null;
+    try {
+      await this.sourceRelinks.recordSourceRelink(
+        projectId,
+        dataset.sourceId,
+        'delimited_text',
+        filePath,
+      );
+    } catch (error) {
+      relinkWarning =
+        error instanceof Error ? error.message : 'Could not save the local source location.';
+    }
+    return { dataset, relinkWarning };
   }
 }

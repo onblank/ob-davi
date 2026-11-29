@@ -1,4 +1,5 @@
-import type { ProjectMetadata } from '@obdavi/domain';
+import type { FieldDataType, ProjectMetadata, SourceAdapterKind } from '@obdavi/domain';
+import type { DelimitedTextPreview, ImportedDataset } from './source-adapter.js';
 
 export interface ProjectStore {
   create(path: string, name: string): Promise<ProjectMetadata>;
@@ -6,6 +7,13 @@ export interface ProjectStore {
   close(): Promise<void>;
   migrate(): Promise<void>;
   getMetadata(): Promise<ProjectMetadata | null>;
+  importDelimitedFile(
+    preview: DelimitedTextPreview,
+    fieldTypes: Readonly<Record<string, FieldDataType>>,
+    rows: AsyncIterable<readonly (string | null)[]>,
+    signal?: AbortSignal,
+  ): Promise<ImportedDataset>;
+  listImportedDatasets(): Promise<ImportedDataset[]>;
 }
 
 export interface RecentProject {
@@ -20,6 +28,15 @@ export interface ProjectRecentsStore {
   list(): Promise<RecentProject[]>;
   findPath(projectId: string): Promise<string | null>;
   remove(projectId: string): Promise<void>;
+}
+
+export interface SourceRelinksStore {
+  recordSourceRelink(
+    projectId: string,
+    sourceId: string,
+    adapterKind: SourceAdapterKind,
+    localLocator: string,
+  ): Promise<void>;
 }
 
 export interface ProjectSession {

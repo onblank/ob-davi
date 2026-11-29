@@ -80,11 +80,17 @@ Responsibilities:
 CSV/TSV:
 
 - delimiter detection with explicit override;
-- quote/escape handling;
-- encoding detection/fallback UI;
+- quote/escape handling through the streaming parser;
+- UTF-8 validation and Windows-1252 fallback selection;
 - header/no-header selection;
 - one source object per file;
 - streaming snapshot for large files.
+
+The initial desktop import journey previews at most 100 rows, infers field types from that sample,
+allows type correction, then streams the full file into an immutable raw snapshot and typed prepared
+relation in a single DuckDB transaction. Invalid conversions or row-width mismatches roll back the
+import. The absolute source path is saved only in local SQLite for later explicit relinking; portable
+project metadata contains only the display name and import settings.
 
 ## JSON adapter
 
