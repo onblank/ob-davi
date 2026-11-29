@@ -69,8 +69,8 @@ contents intact when sources are unavailable.
       The local SQLite profile stores the absolute source path for future explicit relinking; it never
       enters the `.obdavi` file. Tests import a real CSV, remove the original, reopen the portable
       project and read its saved values. Parser tests cover delimiter/header handling, inferred types
-      and Windows-1252 fallback. Automated cancellation rollback coverage remains to be added before
-      2.1 closes. PR: pending.
+      and Windows-1252 fallback. A DuckDB integration test cancels during row streaming and verifies
+      that both raw tables and dataset metadata are rolled back. PR: pending.
 - [ ] **2.2 — Remaining file adapters.** Add and verify Excel, JSON/JSONL/NDJSON,
       Parquet, Arrow/Feather, SQLite and DuckDB, plus text PDF. Cover multi-object discovery and apply
       the [PDF confidence policy](docs/PDF_EXTRACTION.md) before publishing extracted results.

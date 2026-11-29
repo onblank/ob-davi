@@ -52,6 +52,21 @@ async function getTableCount(filePath: string, tableName: string): Promise<numbe
   }
 }
 
+async function getSchemaTableCount(filePath: string, schema: string): Promise<number> {
+  const instance = await DuckDBInstance.create(filePath, { access_mode: 'READ_ONLY' });
+  const connection = await instance.connect();
+  try {
+    const result = await connection.runAndReadAll(
+      'SELECT COUNT(*)::INTEGER FROM information_schema.tables WHERE table_schema = ?',
+      [schema],
+    );
+    return Number(result.getRowsJS()[0]?.[0] ?? 0);
+  } finally {
+    connection.closeSync();
+    instance.closeSync();
+  }
+}
+
 afterEach(async () => {
   await Promise.all(stores.splice(0).map((store) => store.close()));
   await Promise.all(
@@ -189,6 +204,46 @@ describe('DuckDbProjectStore', () => {
       store.importDelimitedFile(preview, { column_001: 'integer' }, rows()),
     ).rejects.toThrow(/cannot be converted/iu);
     expect(await store.listImportedDatasets()).toEqual([]);
+  });
+
+  it('rolls back raw tables and metadata when an import is cancelled while streaming', async () => {
+    const directory = await createTemporaryDirectory();
+    const projectPath = join(directory, 'cancelled-import.obdavi');
+    const store = createStore();
+    await store.create(projectPath, 'Cancelled Import');
+    const preview = {
+      displayName: 'cancelled',
+      fileSize: 8,
+      modifiedAt: 1,
+      encoding: 'utf-8',
+      encodingFallback: false,
+      delimiter: ',',
+      hasHeader: true,
+      columns: [
+        {
+          physicalName: 'column_001',
+          displayName: 'Name',
+          inferredType: 'string',
+          confidence: 1,
+          nullable: false,
+        },
+      ],
+      rows: [['First']],
+      truncated: false,
+    } as const;
+    const controller = new AbortController();
+    async function* rows() {
+      yield ['First'] as const;
+      controller.abort();
+      yield ['Second'] as const;
+    }
+
+    await expect(
+      store.importDelimitedFile(preview, { column_001: 'string' }, rows(), controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await store.listImportedDatasets()).toEqual([]);
+    await store.close();
+    expect(await getSchemaTableCount(projectPath, 'obdavi_raw')).toBe(0);
   });
 
   it('upgrades a valid existing project by applying only missing migrations', async () => {
