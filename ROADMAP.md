@@ -1,7 +1,8 @@
 # OB-DaVi — Development Roadmap
 
-**Baseline:** `f4ace79` on `dev`. **Next:** integrate PR #23 (1.2) into `dev`; 1.3 is stacked on
-that open project-lifecycle branch and awaits its own PR review.
+**Baseline:** `f4ace79` on `dev`. **Next:** integrate the open sequence #23 (1.2) → #24 (1.3) →
+#25 (2.1); the next CSV import journey is implemented on `feature/csv-import-snapshot` and awaits
+review on top of that stack.
 
 ## Objective
 
@@ -58,8 +59,18 @@ contents intact when sources are unavailable.
 ## [ ] Phase 2 — Source acquisition and snapshot refresh
 
 - [ ] **2.1 — First import journey.** Start with CSV/TSV. Discover, preview and infer fields, allow
-      type correction, and commit an immutable snapshot. Verify cancellation, invalid inputs and that
-      the project opens with its snapshot after the original file is removed.
+      type correction, and commit an immutable snapshot. Implemented on `feature/csv-import-snapshot`;
+      keep open until integrated and validated on `dev`. The desktop now lets the user choose CSV/TSV,
+      detect or override the delimiter, choose whether the first row contains headers and confirm
+      UTF-8 or Windows-1252 text. The preview is capped at 100 rows, suggests field types and allows
+      correction. The full file streams into a raw string table and a typed prepared table in one
+      DuckDB transaction; failed casts, malformed row widths or user cancellation roll back the entire
+      import. Cancellation now aborts the streaming pipeline and rolls back the DuckDB transaction.
+      The local SQLite profile stores the absolute source path for future explicit relinking; it never
+      enters the `.obdavi` file. Tests import a real CSV, remove the original, reopen the portable
+      project and read its saved values. Parser tests cover delimiter/header handling, inferred types
+      and Windows-1252 fallback. Automated cancellation rollback coverage remains to be added before
+      2.1 closes. PR: pending.
 - [ ] **2.2 — Remaining file adapters.** Add and verify Excel, JSON/JSONL/NDJSON,
       Parquet, Arrow/Feather, SQLite and DuckDB, plus text PDF. Cover multi-object discovery and apply
       the [PDF confidence policy](docs/PDF_EXTRACTION.md) before publishing extracted results.

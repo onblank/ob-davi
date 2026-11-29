@@ -1,8 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
-import { CreateProject, OpenProject } from '@obdavi/application';
+import { CreateProject, ImportDelimitedText, OpenProject } from '@obdavi/application';
 import type { ProjectSession } from '@obdavi/contracts';
+import { DelimitedTextImporter } from '@obdavi/importers';
 import { DuckDbProjectStore } from '@obdavi/project-duckdb';
 import { SqliteLocalState } from '@obdavi/db-sqlite';
 import { z } from 'zod';
@@ -14,6 +16,29 @@ const projectStore = new DuckDbProjectStore(
 );
 let localState: SqliteLocalState | null = null;
 const projectIdSchema = z.string().uuid();
+const importIdSchema = z.string().uuid();
+const importSelectionSchema = z.object({
+  importId: importIdSchema,
+  fieldTypes: z.record(
+    z.string().regex(/^column_\d{3}$/u),
+    z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'datetime']),
+  ),
+});
+const previewOptionsSchema = z.object({
+  importId: importIdSchema,
+  delimiter: z.enum([',', '\t', ';', '|']),
+  hasHeader: z.boolean(),
+  encoding: z.enum(['utf-8', 'windows-1252']),
+});
+const pendingImports = new Map<
+  string,
+  {
+    projectId: string;
+    path: string;
+    preview: Awaited<ReturnType<DelimitedTextImporter['preview']>>;
+    abortController?: AbortController;
+  }
+>();
 
 function ensureProjectExtension(filePath: string): string {
   const extension = extname(filePath);
@@ -62,6 +87,11 @@ app.whenReady().then(async () => {
 
   const createProjectUseCase = new CreateProject(projectStore, localState);
   const openProjectUseCase = new OpenProject(projectStore, localState);
+  const importDelimitedUseCase = new ImportDelimitedText(
+    projectStore,
+    new DelimitedTextImporter(),
+    localState,
+  );
 
   ipcMain.handle('app:get-version', () => app.getVersion());
   ipcMain.handle('project:create', async (): Promise<ProjectSession | null> => {
@@ -125,6 +155,70 @@ app.whenReady().then(async () => {
       project: resultForProject.project,
       recentWarning: resultForProject.recentWarning,
     };
+  });
+  ipcMain.handle('dataset:list-imported', () => projectStore.listImportedDatasets());
+  ipcMain.handle('source:begin-delimited-import', async () => {
+    const project = await projectStore.getMetadata();
+    if (!project) throw new Error('Create or open a project before importing data.');
+    const selection = await dialog.showOpenDialog({
+      title: 'Choose a CSV or TSV file',
+      properties: ['openFile'],
+      filters: [{ name: 'Delimited text', extensions: ['csv', 'tsv'] }],
+    });
+    const path = selection.filePaths[0];
+    if (selection.canceled || !path) return null;
+    const preview = await importDelimitedUseCase.preview(path);
+    const importId = randomUUID();
+    pendingImports.set(importId, { projectId: project.id, path, preview });
+    return { importId, preview };
+  });
+  ipcMain.handle('source:update-delimited-preview', async (_event, input: unknown) => {
+    const { importId, delimiter, hasHeader, encoding } = previewOptionsSchema.parse(input);
+    const pending = pendingImports.get(importId);
+    if (!pending) throw new Error('This import preview has expired. Select the source file again.');
+    const activeProject = await projectStore.getMetadata();
+    if (!activeProject || activeProject.id !== pending.projectId)
+      throw new Error('The active project changed. Select the source file again.');
+    const preview = await importDelimitedUseCase.preview(pending.path, {
+      delimiter,
+      hasHeader,
+      encoding,
+    });
+    pending.preview = preview;
+    return { importId, preview };
+  });
+  ipcMain.handle('source:commit-delimited-import', async (_event, input: unknown) => {
+    const { importId, fieldTypes } = importSelectionSchema.parse(input);
+    const pending = pendingImports.get(importId);
+    if (!pending) throw new Error('This import preview has expired. Select the source file again.');
+    if (pending.abortController) throw new Error('This import is already running.');
+    const abortController = new AbortController();
+    pending.abortController = abortController;
+    try {
+      const result = await importDelimitedUseCase.execute(
+        pending.projectId,
+        pending.path,
+        pending.preview,
+        fieldTypes,
+        abortController.signal,
+      );
+      pendingImports.delete(importId);
+      return result;
+    } catch (error) {
+      if (abortController.signal.aborted) {
+        pendingImports.delete(importId);
+        throw new Error('Import cancelled. No data was committed.');
+      }
+      throw error;
+    } finally {
+      if (pending.abortController === abortController) delete pending.abortController;
+    }
+  });
+  ipcMain.handle('source:cancel-delimited-import', (_event, importId: unknown) => {
+    const parsedImportId = importIdSchema.parse(importId);
+    const pending = pendingImports.get(parsedImportId);
+    pending?.abortController?.abort();
+    pendingImports.delete(parsedImportId);
   });
 
   createMainWindow();
