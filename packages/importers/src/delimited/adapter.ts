@@ -282,7 +282,7 @@ function isUtf8DecodingError(error: unknown): boolean {
   return error instanceof Error && /valid UTF-8|incomplete UTF-8/iu.test(error.message);
 }
 
-function inferType(values: readonly (string | null)[]): {
+export function inferFieldType(values: readonly (string | null)[]): {
   type: FieldDataType;
   confidence: number;
 } {
@@ -304,6 +304,8 @@ function inferType(values: readonly (string | null)[]): {
   const confidence = inferred === 'string' ? 0.65 : present.length / Math.max(1, values.length);
   return { type: inferred, confidence };
 }
+
+const inferType = inferFieldType;
 
 function isValidDate(value: string): boolean {
   const date = new Date(value);

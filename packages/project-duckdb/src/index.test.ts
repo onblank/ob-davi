@@ -1,5 +1,5 @@
 import { DuckDBInstance } from '@duckdb/node-api';
-import { DelimitedTextImporter } from '@obdavi/importers';
+import { DelimitedTextImporter, JsonImporter } from '@obdavi/importers';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -168,6 +168,46 @@ describe('DuckDbProjectStore', () => {
     } finally {
       connection.closeSync();
       storedProject.closeSync();
+    }
+  });
+
+  it('commits a selected JSON object as a portable typed snapshot', async () => {
+    const directory = await createTemporaryDirectory();
+    const projectPath = join(directory, 'json-project.obdavi');
+    const sourcePath = join(directory, 'orders.json');
+    await writeFile(sourcePath, JSON.stringify({ orders: [{ item: 'Tea', quantity: 2 }] }));
+    const store = createStore();
+    await store.create(projectPath, 'JSON Import');
+    const importer = new JsonImporter();
+    const [object] = await importer.discoverObjects(sourcePath);
+    const preview = await importer.previewObject(sourcePath, object!);
+    const imported = await store.importTabularFile(
+      preview,
+      { column_001: 'string', column_002: 'integer' },
+      importer.streamRows(sourcePath, preview),
+    );
+    expect(imported.name).toBe('orders');
+    expect(imported.rowCount).toBe(1);
+    await store.close();
+
+    const instance = await DuckDBInstance.create(projectPath, { access_mode: 'READ_ONLY' });
+    const connection = await instance.connect();
+    try {
+      const source = await connection.runAndReadAll(
+        `SELECT s.adapter_kind::VARCHAR, o.external_key, o.object_kind::VARCHAR, d.name
+         FROM obdavi_model.sources s
+         JOIN obdavi_model.source_objects o ON o.source_id = s.id
+         JOIN obdavi_model.datasets d ON d.source_object_id = o.id`,
+      );
+      expect(source.getRowsJS()).toEqual([['json', '$.orders', 'json_table', 'orders']]);
+      const relation = `data_${imported.datasetId.replaceAll('-', '')}`;
+      const rows = await connection.runAndReadAll(
+        `SELECT column_001, column_002 FROM obdavi_data."${relation}"`,
+      );
+      expect(rows.getRowsJS()).toEqual([['Tea', 2n]]);
+    } finally {
+      connection.closeSync();
+      instance.closeSync();
     }
   });
 

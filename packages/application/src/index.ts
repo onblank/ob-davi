@@ -3,7 +3,11 @@ import type {
   DelimitedTextPreview,
   ProjectRecentsStore,
   ProjectStore,
+  SourceObjectDescriptor,
   SourceRelinksStore,
+  TabularFileImporter,
+  TabularFileImporters,
+  TabularFilePreview,
 } from '@obdavi/contracts';
 import type { FieldDataType } from '@obdavi/domain';
 import { normalizeProjectName } from '@obdavi/domain';
@@ -94,6 +98,61 @@ export class ImportDelimitedText {
         projectId,
         dataset.sourceId,
         'delimited_text',
+        filePath,
+      );
+    } catch (error) {
+      relinkWarning =
+        error instanceof Error ? error.message : 'Could not save the local source location.';
+    }
+    return { dataset, relinkWarning };
+  }
+}
+
+export class ImportTabularFile {
+  constructor(
+    private readonly projects: ProjectStore,
+    private readonly importers: TabularFileImporters,
+    private readonly sourceRelinks: SourceRelinksStore,
+  ) {}
+
+  discover(filePath: string, signal?: AbortSignal): Promise<SourceObjectDescriptor[]> {
+    return this.importers.forPath(filePath).discoverObjects(filePath, signal);
+  }
+
+  preview(
+    filePath: string,
+    object: SourceObjectDescriptor,
+    options?: { readonly hasHeader?: boolean },
+    signal?: AbortSignal,
+  ): Promise<TabularFilePreview> {
+    return this.importers.forPath(filePath).previewObject(filePath, object, options, signal);
+  }
+
+  async execute(
+    projectId: string,
+    filePath: string,
+    preview: TabularFilePreview,
+    fieldTypes: Readonly<Record<string, FieldDataType>>,
+    signal?: AbortSignal,
+  ) {
+    const activeProject = await this.projects.getMetadata();
+    if (!activeProject || activeProject.id !== projectId)
+      throw new Error('The active project changed. Reopen the import preview and try again.');
+    const importer: TabularFileImporter = this.importers.forPath(filePath);
+    if (importer.adapterKind !== preview.adapterKind)
+      throw new Error('The source format changed after preview. Preview the file again.');
+    const dataset = await this.projects.importTabularFile(
+      preview,
+      fieldTypes,
+      importer.streamRows(filePath, preview, signal),
+      signal,
+    );
+    let relinkWarning: string | null = null;
+    try {
+      await this.sourceRelinks.recordSourceRelink(
+        projectId,
+        dataset.sourceId,
+        preview.adapterKind,
         filePath,
       );
     } catch (error) {

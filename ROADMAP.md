@@ -1,8 +1,8 @@
 # OB-DaVi — Development Roadmap
 
 **Baseline:** `f4ace79` on `dev`. **Next:** integrate the open sequence #23 (1.2) → #24 (1.3) →
-#25 (2.1); the next CSV import journey is implemented on `feature/csv-import-snapshot` and awaits
-review on top of that stack.
+#25 (2.1) → #26 (2.2a). Workbook/JSON import work is underway on `feature/excel-json-import` and
+remains stacked on that sequence until it reaches `dev`.
 
 ## Objective
 
@@ -71,9 +71,24 @@ contents intact when sources are unavailable.
       project and read its saved values. Parser tests cover delimiter/header handling, inferred types
       and Windows-1252 fallback. A DuckDB integration test cancels during row streaming and verifies
       that both raw tables and dataset metadata are rolled back. PR #25 is stacked on #24.
-- [ ] **2.2 — Remaining file adapters.** Add and verify Excel, JSON/JSONL/NDJSON,
-      Parquet, Arrow/Feather, SQLite and DuckDB, plus text PDF. Cover multi-object discovery and apply
-      the [PDF confidence policy](docs/PDF_EXTRACTION.md) before publishing extracted results.
+- [ ] **2.2 — Remaining file adapters.** Deliver the documented local file formats as verified
+      import journeys. The adapters share multi-object discovery, bounded previews, immutable
+      snapshots and local-only source relinking.
+- [ ] **2.2a — Workbook and JSON imports.** Implemented on `feature/excel-json-import`; keep open
+      until integrated and validated on `dev`. The desktop now discovers workbook sheets and JSON
+      table candidates, previews a selected object, infers/corrects field types and imports it as a
+      portable snapshot. Cached spreadsheet values are used without executing formulas or macros.
+      JSONL/NDJSON streams line-by-line; nested values remain JSON for the preparation iteration.
+      Excel workbooks and regular JSON documents are parsed in memory; worker isolation and large-file
+      memory profiling remain open. PR: pending.
+- [ ] **2.2b — Columnar file imports.** Add Parquet and Arrow/Feather with preserved source types and
+      nested metadata, using bounded previews and streaming/native DuckDB paths.
+- [ ] **2.2c — Local database file imports.** Add read-only SQLite and DuckDB object discovery and
+      snapshot selected tables/views. Validate project metadata before treating any DuckDB file as an
+      OB-DaVi project.
+- [ ] **2.2d — Text PDF imports.** Extract table candidates from text PDFs only; enforce the
+      [PDF confidence policy](docs/PDF_EXTRACTION.md) and never run OCR or publish low-confidence
+      tables.
 - [ ] **2.3 — Explicit database imports.** Verify PostgreSQL, MySQL/MariaDB and SQL Server with
       read-only access, correctly scoped discovery and secure machine-local profiles. Exercise revoked
       credentials, connection failure and cancellation under [the privacy rules](docs/NETWORK_AND_PRIVACY.md).

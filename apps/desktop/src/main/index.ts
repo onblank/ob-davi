@@ -2,9 +2,14 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
-import { CreateProject, ImportDelimitedText, OpenProject } from '@obdavi/application';
+import {
+  CreateProject,
+  ImportDelimitedText,
+  ImportTabularFile,
+  OpenProject,
+} from '@obdavi/application';
 import type { ProjectSession } from '@obdavi/contracts';
-import { DelimitedTextImporter } from '@obdavi/importers';
+import { DelimitedTextImporter, LocalTabularImporterRegistry } from '@obdavi/importers';
 import { DuckDbProjectStore } from '@obdavi/project-duckdb';
 import { SqliteLocalState } from '@obdavi/db-sqlite';
 import { z } from 'zod';
@@ -30,12 +35,34 @@ const previewOptionsSchema = z.object({
   hasHeader: z.boolean(),
   encoding: z.enum(['utf-8', 'windows-1252']),
 });
+const tabularPreviewOptionsSchema = z.object({
+  importId: importIdSchema,
+  externalKey: z.string().min(1).max(2048),
+  hasHeader: z.boolean().optional(),
+});
+const tabularImportSelectionSchema = z.object({
+  importId: importIdSchema,
+  fieldTypes: z.record(
+    z.string().regex(/^column_\d{3}$/u),
+    z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'datetime']),
+  ),
+});
 const pendingImports = new Map<
   string,
   {
     projectId: string;
     path: string;
     preview: Awaited<ReturnType<DelimitedTextImporter['preview']>>;
+    abortController?: AbortController;
+  }
+>();
+const pendingTabularImports = new Map<
+  string,
+  {
+    projectId: string;
+    path: string;
+    objects: Awaited<ReturnType<ImportTabularFile['discover']>>;
+    preview?: Awaited<ReturnType<ImportTabularFile['preview']>>;
     abortController?: AbortController;
   }
 >();
@@ -90,6 +117,11 @@ app.whenReady().then(async () => {
   const importDelimitedUseCase = new ImportDelimitedText(
     projectStore,
     new DelimitedTextImporter(),
+    localState,
+  );
+  const importTabularUseCase = new ImportTabularFile(
+    projectStore,
+    new LocalTabularImporterRegistry(),
     localState,
   );
 
@@ -219,6 +251,77 @@ app.whenReady().then(async () => {
     const pending = pendingImports.get(parsedImportId);
     pending?.abortController?.abort();
     pendingImports.delete(parsedImportId);
+  });
+  ipcMain.handle('source:begin-tabular-import', async () => {
+    const project = await projectStore.getMetadata();
+    if (!project) throw new Error('Create or open a project before importing data.');
+    const selection = await dialog.showOpenDialog({
+      title: 'Choose an Excel or JSON file',
+      properties: ['openFile'],
+      filters: [
+        {
+          name: 'Excel and JSON data',
+          extensions: ['xlsx', 'xls', 'xlsm', 'xlsb', 'ods', 'json', 'jsonl', 'ndjson'],
+        },
+      ],
+    });
+    const path = selection.filePaths[0];
+    if (selection.canceled || !path) return null;
+    const objects = await importTabularUseCase.discover(path);
+    const importId = randomUUID();
+    pendingTabularImports.set(importId, { projectId: project.id, path, objects });
+    return { importId, fileName: basename(path, extname(path)), objects };
+  });
+  ipcMain.handle('source:preview-tabular-object', async (_event, input: unknown) => {
+    const { importId, externalKey, hasHeader } = tabularPreviewOptionsSchema.parse(input);
+    const pending = pendingTabularImports.get(importId);
+    if (!pending) throw new Error('This import preview has expired. Select the source file again.');
+    if (pending.abortController) throw new Error('This import is already running.');
+    const object = pending.objects.find((candidate) => candidate.externalKey === externalKey);
+    if (!object) throw new Error('The selected source object is no longer available.');
+    const activeProject = await projectStore.getMetadata();
+    if (!activeProject || activeProject.id !== pending.projectId)
+      throw new Error('The active project changed. Select the source file again.');
+    const preview = await importTabularUseCase.preview(
+      pending.path,
+      object,
+      hasHeader === undefined ? undefined : { hasHeader },
+    );
+    pending.preview = preview;
+    return preview;
+  });
+  ipcMain.handle('source:commit-tabular-import', async (_event, input: unknown) => {
+    const { importId, fieldTypes } = tabularImportSelectionSchema.parse(input);
+    const pending = pendingTabularImports.get(importId);
+    if (!pending?.preview) throw new Error('Preview a source object before importing it.');
+    if (pending.abortController) throw new Error('This import is already running.');
+    const abortController = new AbortController();
+    pending.abortController = abortController;
+    try {
+      const result = await importTabularUseCase.execute(
+        pending.projectId,
+        pending.path,
+        pending.preview,
+        fieldTypes,
+        abortController.signal,
+      );
+      pendingTabularImports.delete(importId);
+      return result;
+    } catch (error) {
+      if (abortController.signal.aborted) {
+        pendingTabularImports.delete(importId);
+        throw new Error('Import cancelled. No data was committed.');
+      }
+      throw error;
+    } finally {
+      if (pending.abortController === abortController) delete pending.abortController;
+    }
+  });
+  ipcMain.handle('source:cancel-tabular-import', (_event, importId: unknown) => {
+    const parsedImportId = importIdSchema.parse(importId);
+    const pending = pendingTabularImports.get(parsedImportId);
+    pending?.abortController?.abort();
+    pendingTabularImports.delete(parsedImportId);
   });
 
   createMainWindow();

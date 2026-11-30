@@ -1,4 +1,4 @@
-import type { FieldDataType } from '@obdavi/domain';
+import type { FieldDataType, SourceAdapterKind } from '@obdavi/domain';
 
 export interface AdapterCapabilities {
   multiObject: boolean;
@@ -57,6 +57,41 @@ export interface ImportedDatasetField {
   readonly dataType: FieldDataType;
   readonly confidence: number;
   readonly nullable: boolean;
+}
+
+export interface TabularFilePreview {
+  readonly adapterKind: SourceAdapterKind;
+  readonly displayName: string;
+  readonly fileSize: number;
+  readonly modifiedAt: number;
+  readonly object: SourceObjectDescriptor;
+  readonly fieldKeys: readonly string[];
+  readonly hasHeader?: boolean;
+  readonly columns: readonly DelimitedTextColumn[];
+  readonly rows: ReadonlyArray<ReadonlyArray<string | null>>;
+  readonly truncated: boolean;
+}
+
+export interface TabularFileImporter {
+  readonly adapterKind: TabularFilePreview['adapterKind'];
+  readonly extensions: readonly string[];
+  discoverObjects(filePath: string, signal?: AbortSignal): Promise<SourceObjectDescriptor[]>;
+  previewObject(
+    filePath: string,
+    object: SourceObjectDescriptor,
+    options?: { readonly hasHeader?: boolean },
+    signal?: AbortSignal,
+  ): Promise<TabularFilePreview>;
+  streamRows(
+    filePath: string,
+    preview: TabularFilePreview,
+    signal?: AbortSignal,
+  ): AsyncIterable<readonly (string | null)[]>;
+}
+
+export interface TabularFileImporters {
+  forPath(filePath: string): TabularFileImporter;
+  list(): readonly TabularFileImporter[];
 }
 
 export interface DelimitedTextImporter {

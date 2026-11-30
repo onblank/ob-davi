@@ -4,6 +4,7 @@ import type {
   ImportedDataset,
   ProjectSession,
   RecentProject,
+  TabularFilePreview,
 } from '@obdavi/contracts';
 import type { FieldDataType } from '@obdavi/domain';
 import obDaviLogo from '../../assets/brand/ob-davi-logo.svg';
@@ -44,6 +45,14 @@ export function App() {
     preview: DelimitedTextPreview;
   } | null>(null);
   const [fieldTypes, setFieldTypes] = useState<Record<string, FieldDataType>>({});
+  const [pendingTabularImport, setPendingTabularImport] = useState<{
+    importId: string;
+    fileName: string;
+    objects: readonly import('@obdavi/contracts').SourceObjectDescriptor[];
+    selectedExternalKey: string;
+    preview: TabularFilePreview | null;
+  } | null>(null);
+  const [tabularFieldTypes, setTabularFieldTypes] = useState<Record<string, FieldDataType>>({});
 
   async function refreshRecents() {
     try {
@@ -200,6 +209,80 @@ export function App() {
     }
   }
 
+  async function beginTabularImport() {
+    setError(null);
+    setWarning(null);
+    setBusy(true);
+    try {
+      const result = await window.obDavi.beginTabularImport();
+      if (!result) return;
+      const firstObject = result.objects[0];
+      if (!firstObject) throw new Error('No importable object was found in this file.');
+      setPendingTabularImport({
+        ...result,
+        selectedExternalKey: firstObject.externalKey,
+        preview: null,
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not inspect the selected file.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function previewTabularObject(hasHeader?: boolean) {
+    if (!pendingTabularImport) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const preview = await window.obDavi.previewTabularObject(
+        pendingTabularImport.importId,
+        pendingTabularImport.selectedExternalKey,
+        hasHeader,
+      );
+      setPendingTabularImport((current) => (current ? { ...current, preview } : current));
+      setTabularFieldTypes(
+        Object.fromEntries(
+          preview.columns.map((column) => [column.physicalName, column.inferredType]),
+        ),
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not preview this file object.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function commitTabularImport() {
+    if (!pendingTabularImport) return;
+    setError(null);
+    setWarning(null);
+    setBusy(true);
+    try {
+      const result = await window.obDavi.commitTabularImport(
+        pendingTabularImport.importId,
+        tabularFieldTypes,
+      );
+      setPendingTabularImport(null);
+      setWarning(result.relinkWarning);
+      await refreshDatasets();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not import the selected object.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelTabularImport() {
+    if (!pendingTabularImport) return;
+    try {
+      await window.obDavi.cancelTabularImport(pendingTabularImport.importId);
+      setPendingTabularImport(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not cancel this import.');
+    }
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -334,9 +417,14 @@ export function App() {
                   <p className="eyebrow">Source acquisition</p>
                   <h2>Imported datasets</h2>
                 </div>
-                <button className="primary" onClick={beginDelimitedImport} disabled={busy}>
-                  Import CSV / TSV
-                </button>
+                <div className="actions">
+                  <button className="primary" onClick={beginDelimitedImport} disabled={busy}>
+                    Import CSV / TSV
+                  </button>
+                  <button className="secondary" onClick={beginTabularImport} disabled={busy}>
+                    Import Excel / JSON
+                  </button>
+                </div>
               </div>
               {pendingImport && (
                 <div className="import-preview">
@@ -460,6 +548,118 @@ export function App() {
                       This file is not valid UTF-8. Windows-1252 was selected; confirm that the text
                       looks correct before importing.
                     </p>
+                  )}
+                </div>
+              )}
+              {pendingTabularImport && (
+                <div className="import-preview">
+                  <div className="import-options">
+                    <label>
+                      Source object
+                      <select
+                        value={pendingTabularImport.selectedExternalKey}
+                        onChange={(event) =>
+                          setPendingTabularImport((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  selectedExternalKey: event.target.value,
+                                  preview: null,
+                                }
+                              : current,
+                          )
+                        }
+                        disabled={busy}
+                      >
+                        {pendingTabularImport.objects.map((object) => (
+                          <option value={object.externalKey} key={object.externalKey}>
+                            {object.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <span className="file-name">{pendingTabularImport.fileName}</span>
+                    <button
+                      className="secondary"
+                      onClick={() => void previewTabularObject()}
+                      disabled={busy}
+                    >
+                      Preview object
+                    </button>
+                    {pendingTabularImport.preview?.adapterKind === 'excel' && (
+                      <label className="checkbox-label">
+                        <input
+                          type="checkbox"
+                          checked={pendingTabularImport.preview.hasHeader ?? true}
+                          onChange={(event) => void previewTabularObject(event.target.checked)}
+                          disabled={busy}
+                        />
+                        First row contains headers
+                      </label>
+                    )}
+                  </div>
+                  {pendingTabularImport.preview && (
+                    <>
+                      <div className="preview-table-wrap">
+                        <table className="preview-table">
+                          <thead>
+                            <tr>
+                              {pendingTabularImport.preview.columns.map((column) => (
+                                <th key={column.physicalName}>{column.displayName}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pendingTabularImport.preview.rows.slice(0, 10).map((row, rowIndex) => (
+                              <tr key={rowIndex}>
+                                {pendingTabularImport.preview?.columns.map(
+                                  (column, columnIndex) => (
+                                    <td key={column.physicalName}>{row[columnIndex] ?? '—'}</td>
+                                  ),
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="field-type-list">
+                        {pendingTabularImport.preview.columns.map((column) => (
+                          <label className="field-type-row" key={column.physicalName}>
+                            <span>
+                              <strong>{column.displayName}</strong>
+                              <small>
+                                Suggested {column.inferredType} ·{' '}
+                                {Math.round(column.confidence * 100)}% confidence
+                              </small>
+                            </span>
+                            <select
+                              value={tabularFieldTypes[column.physicalName] ?? column.inferredType}
+                              onChange={(event) =>
+                                setTabularFieldTypes((current) => ({
+                                  ...current,
+                                  [column.physicalName]: event.target.value as FieldDataType,
+                                }))
+                              }
+                              disabled={busy}
+                            >
+                              {importTypes.map((type) => (
+                                <option value={type} key={type}>
+                                  {type}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ))}
+                      </div>
+                      <div className="actions">
+                        <button className="primary" onClick={commitTabularImport} disabled={busy}>
+                          {busy ? 'Importing…' : 'Import snapshot'}
+                        </button>
+                        <button className="secondary" onClick={cancelTabularImport}>
+                          {busy ? 'Cancel import' : 'Cancel'}
+                        </button>
+                      </div>
+                    </>
                   )}
                 </div>
               )}

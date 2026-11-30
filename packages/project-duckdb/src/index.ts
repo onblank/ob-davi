@@ -1,4 +1,9 @@
-import type { ImportedDataset, DelimitedTextPreview, ProjectStore } from '@obdavi/contracts';
+import type {
+  ImportedDataset,
+  DelimitedTextPreview,
+  ProjectStore,
+  TabularFilePreview,
+} from '@obdavi/contracts';
 import { normalizeProjectName, type FieldDataType, type ProjectMetadata } from '@obdavi/domain';
 import { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
 import { randomUUID } from 'node:crypto';
@@ -134,6 +139,41 @@ export class DuckDbProjectStore implements ProjectStore {
     rows: AsyncIterable<readonly (string | null)[]>,
     signal?: AbortSignal,
   ): Promise<ImportedDataset> {
+    return this.importTabularFile(
+      {
+        adapterKind: 'delimited_text',
+        displayName: preview.displayName,
+        fileSize: preview.fileSize,
+        modifiedAt: preview.modifiedAt,
+        object: {
+          externalKey: 'file',
+          displayName: preview.displayName,
+          kind: 'file_table',
+          ordinal: 0,
+          metadata: {
+            delimiter: preview.delimiter,
+            encoding: preview.encoding,
+            hasHeader: preview.hasHeader,
+          },
+        },
+        fieldKeys: preview.columns.map((column) => column.physicalName),
+        hasHeader: preview.hasHeader,
+        columns: preview.columns,
+        rows: preview.rows,
+        truncated: preview.truncated,
+      },
+      fieldTypes,
+      rows,
+      signal,
+    );
+  }
+
+  async importTabularFile(
+    preview: TabularFilePreview,
+    fieldTypes: Readonly<Record<string, FieldDataType>>,
+    rows: AsyncIterable<readonly (string | null)[]>,
+    signal?: AbortSignal,
+  ): Promise<ImportedDataset> {
     const connection = this.requireConnection();
     const metadata = await this.readAndValidateMetadata();
     const sourceId = randomUUID();
@@ -207,27 +247,35 @@ export class DuckDbProjectStore implements ProjectStore {
       );
 
       const now = new Date().toISOString();
-      const datasetName = normalizeProjectName(preview.displayName) || 'Imported dataset';
+      const datasetName = normalizeProjectName(preview.object.displayName) || 'Imported dataset';
       await connection.run(
         `INSERT INTO obdavi_model.sources
          (id, adapter_kind, display_name, portable_hint, source_fingerprint, snapshot_revision, imported_at, created_at, updated_at)
          VALUES (?, CAST(? AS obdavi_model.source_adapter_kind), ?, ?, NULL, 1, ?, ?, ?)`,
-        [sourceId, 'delimited_text', preview.displayName, preview.displayName, now, now, now],
+        [sourceId, preview.adapterKind, preview.displayName, preview.displayName, now, now, now],
       );
+      const allowedObjectKinds = new Set([
+        'sheet',
+        'table',
+        'view',
+        'json_table',
+        'pdf_table',
+        'file_table',
+      ]);
+      if (!allowedObjectKinds.has(preview.object.kind))
+        throw new Error('The selected source object has an unsupported kind.');
       await connection.run(
         `INSERT INTO obdavi_model.source_objects
          (id, source_id, external_key, display_name, object_kind, ordinal, metadata_json, created_at, updated_at)
-         VALUES (?, ?, 'file', ?, CAST(? AS obdavi_model.source_object_kind), 0, CAST(? AS JSON), ?, ?)`,
+         VALUES (?, ?, ?, ?, CAST(? AS obdavi_model.source_object_kind), ?, CAST(? AS JSON), ?, ?)`,
         [
           sourceObjectId,
           sourceId,
-          preview.displayName,
-          'file_table',
-          JSON.stringify({
-            delimiter: preview.delimiter,
-            hasHeader: preview.hasHeader,
-            encoding: preview.encoding,
-          }),
+          preview.object.externalKey,
+          preview.object.displayName,
+          preview.object.kind,
+          preview.object.ordinal,
+          JSON.stringify(preview.object.metadata ?? {}),
           now,
           now,
         ],
@@ -517,7 +565,7 @@ type ImportColumn = DelimitedTextPreview['columns'][number] & {
 };
 
 function validateImportColumns(
-  preview: DelimitedTextPreview,
+  preview: DelimitedTextPreview | TabularFilePreview,
   fieldTypes: Readonly<Record<string, FieldDataType>>,
 ): ImportColumn[] {
   if (preview.columns.length === 0 || preview.columns.length > 512)
