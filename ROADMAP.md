@@ -1,8 +1,8 @@
 # OB-DaVi — Development Roadmap
 
 **Baseline:** `f4ace79` on `dev`. **Next:** integrate the open sequence #23 (1.2) → #24 (1.3) →
-#25 (2.1) → #26 (2.2a) → #27 (2.2b). Parquet/Arrow imports are implemented on
-`feature/parquet-arrow-import`, stacked on the preceding import PRs until the sequence reaches `dev`.
+#25 (2.1) → #26 (2.2a) → #27 (2.2b) → #28 (2.2c). Local SQLite/DuckDB imports are implemented on
+`feature/local-db-file-imports`, stacked on the preceding import PRs until the sequence reaches `dev`.
 
 ## Objective
 
@@ -86,9 +86,11 @@ contents intact when sources are unavailable.
       and chunked import. Arrow IPC/Feather retains source schema metadata and nested values, with a
       bounded preview, but the current Arrow JS file reader materializes the source in memory; large
       Feather worker/memory coverage remains open. PR #27 is stacked on #26.
-- [ ] **2.2c — Local database file imports.** Add read-only SQLite and DuckDB object discovery and
-      snapshot selected tables/views. Validate project metadata before treating any DuckDB file as an
-      OB-DaVi project.
+- [ ] **2.2c — Local database file imports.** Implemented on `feature/local-db-file-imports`; keep
+      open until integrated and validated on `dev`. SQLite opens read-only/query-only and DuckDB uses
+      read-only access mode; both discover tables/views, preview up to 100 rows and snapshot selected
+      objects. DuckDB files are identified as OB-DaVi projects only after project identity and format
+      version validation. Stacked PR: #28 on #27.
 - [ ] **2.2d — Text PDF imports.** Extract table candidates from text PDFs only; enforce the
       [PDF confidence policy](docs/PDF_EXTRACTION.md) and never run OCR or publish low-confidence
       tables.

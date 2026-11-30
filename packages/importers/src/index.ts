@@ -5,4 +5,6 @@ export * from './excel/adapter.js';
 export * from './json/adapter.js';
 export * from './parquet/adapter.js';
 export * from './arrow/adapter.js';
+export * from './sqlite/adapter.js';
+export * from './duckdb/adapter.js';
 export * from './registry.js';

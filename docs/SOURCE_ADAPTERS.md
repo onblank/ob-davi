@@ -129,11 +129,18 @@ memory/large Feather worker support remains open. No remote extension installati
 
 ## SQLite adapter
 
-Read-only source file. Discover user tables/views. Do not mutate the source. Snapshot selected objects into project DuckDB.
+Supports SQLite database files (`.sqlite`, `.sqlite3`, `.db`, `.db3`). Open the source with read-only
+and query-only settings, discover user tables/views, preview at most 100 rows, and stream the chosen
+object into the project snapshot. Identifiers are quoted and the source is never mutated. Binary
+values are represented as base64 strings.
 
 ## DuckDB adapter
 
-Read-only external DuckDB source. Discover schemas/tables/views. Do not treat an arbitrary DuckDB file as an OB-DaVi project unless its project metadata validates.
+Supports `.duckdb`, `.ddb` and `.obdavi` files. Open the source using DuckDB's read-only access mode,
+discover tables/views across schemas, bound previews and stream rows into the destination snapshot.
+The adapter classifies a source as an OB-DaVi project only when its project table contains one
+well-formed identity row and a supported format version; otherwise it remains a generic DuckDB
+database. The source file is never migrated or modified.
 
 ## PostgreSQL adapter
 
