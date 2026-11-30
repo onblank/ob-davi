@@ -26,7 +26,17 @@ const importSelectionSchema = z.object({
   importId: importIdSchema,
   fieldTypes: z.record(
     z.string().regex(/^column_\d{3}$/u),
-    z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'datetime']),
+    z.enum([
+      'string',
+      'integer',
+      'decimal',
+      'boolean',
+      'date',
+      'time',
+      'datetime',
+      'duration',
+      'json',
+    ]),
   ),
 });
 const previewOptionsSchema = z.object({
@@ -44,7 +54,17 @@ const tabularImportSelectionSchema = z.object({
   importId: importIdSchema,
   fieldTypes: z.record(
     z.string().regex(/^column_\d{3}$/u),
-    z.enum(['string', 'integer', 'decimal', 'boolean', 'date', 'datetime']),
+    z.enum([
+      'string',
+      'integer',
+      'decimal',
+      'boolean',
+      'date',
+      'time',
+      'datetime',
+      'duration',
+      'json',
+    ]),
   ),
 });
 const pendingImports = new Map<
@@ -256,12 +276,26 @@ app.whenReady().then(async () => {
     const project = await projectStore.getMetadata();
     if (!project) throw new Error('Create or open a project before importing data.');
     const selection = await dialog.showOpenDialog({
-      title: 'Choose an Excel or JSON file',
+      title: 'Choose a tabular data file',
       properties: ['openFile'],
       filters: [
         {
-          name: 'Excel and JSON data',
-          extensions: ['xlsx', 'xls', 'xlsm', 'xlsb', 'ods', 'json', 'jsonl', 'ndjson'],
+          name: 'Supported data files',
+          extensions: [
+            'xlsx',
+            'xls',
+            'xlsm',
+            'xlsb',
+            'ods',
+            'json',
+            'jsonl',
+            'ndjson',
+            'parquet',
+            'pq',
+            'arrow',
+            'feather',
+            'ipc',
+          ],
         },
       ],
     });

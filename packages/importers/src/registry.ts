@@ -2,11 +2,15 @@ import type { TabularFileImporter, TabularFileImporters } from '@obdavi/contract
 import { extname } from 'node:path';
 import { ExcelImporter } from './excel/adapter.js';
 import { JsonImporter } from './json/adapter.js';
+import { ArrowImporter } from './arrow/adapter.js';
+import { ParquetImporter } from './parquet/adapter.js';
 
 export class LocalTabularImporterRegistry implements TabularFileImporters {
   private readonly importers: readonly TabularFileImporter[] = [
     new ExcelImporter(),
     new JsonImporter(),
+    new ParquetImporter(),
+    new ArrowImporter(),
   ];
 
   list(): readonly TabularFileImporter[] {
