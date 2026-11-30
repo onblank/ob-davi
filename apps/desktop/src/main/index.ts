@@ -52,6 +52,7 @@ const tabularPreviewOptionsSchema = z.object({
 });
 const tabularImportSelectionSchema = z.object({
   importId: importIdSchema,
+  confirmMediumConfidence: z.boolean().default(false),
   fieldTypes: z.record(
     z.string().regex(/^column_\d{3}$/u),
     z.enum([
@@ -302,6 +303,7 @@ app.whenReady().then(async () => {
             'duckdb',
             'ddb',
             'obdavi',
+            'pdf',
           ],
         },
       ],
@@ -332,7 +334,8 @@ app.whenReady().then(async () => {
     return preview;
   });
   ipcMain.handle('source:commit-tabular-import', async (_event, input: unknown) => {
-    const { importId, fieldTypes } = tabularImportSelectionSchema.parse(input);
+    const { importId, fieldTypes, confirmMediumConfidence } =
+      tabularImportSelectionSchema.parse(input);
     const pending = pendingTabularImports.get(importId);
     if (!pending?.preview) throw new Error('Preview a source object before importing it.');
     if (pending.abortController) throw new Error('This import is already running.');
@@ -345,6 +348,7 @@ app.whenReady().then(async () => {
         pending.preview,
         fieldTypes,
         abortController.signal,
+        confirmMediumConfidence,
       );
       pendingTabularImports.delete(importId);
       return result;

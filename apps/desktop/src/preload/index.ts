@@ -63,8 +63,13 @@ const api = {
   commitTabularImport: (
     importId: string,
     fieldTypes: Readonly<Record<string, FieldDataType>>,
+    confirmMediumConfidence?: boolean,
   ): Promise<{ dataset: ImportedDataset; relinkWarning: string | null }> =>
-    ipcRenderer.invoke('source:commit-tabular-import', { importId, fieldTypes }),
+    ipcRenderer.invoke('source:commit-tabular-import', {
+      importId,
+      fieldTypes,
+      confirmMediumConfidence: confirmMediumConfidence ?? false,
+    }),
   cancelTabularImport: (importId: string): Promise<void> =>
     ipcRenderer.invoke('source:cancel-tabular-import', importId),
 };

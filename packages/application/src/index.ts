@@ -134,7 +134,9 @@ export class ImportTabularFile {
     preview: TabularFilePreview,
     fieldTypes: Readonly<Record<string, FieldDataType>>,
     signal?: AbortSignal,
+    mediumConfidenceConfirmed = false,
   ) {
+    assertTabularImportConfidence(preview, mediumConfidenceConfirmed);
     const activeProject = await this.projects.getMetadata();
     if (!activeProject || activeProject.id !== projectId)
       throw new Error('The active project changed. Reopen the import preview and try again.');
@@ -161,4 +163,14 @@ export class ImportTabularFile {
     }
     return { dataset, relinkWarning };
   }
+}
+
+export function assertTabularImportConfidence(
+  preview: TabularFilePreview,
+  mediumConfidenceConfirmed: boolean,
+): void {
+  const confidenceLevel = preview.object.metadata?.confidenceLevel;
+  if (confidenceLevel === 'low') throw new Error('Low-confidence PDF tables cannot be imported.');
+  if (confidenceLevel === 'medium' && !mediumConfidenceConfirmed)
+    throw new Error('Review and confirm this medium-confidence PDF table before importing.');
 }

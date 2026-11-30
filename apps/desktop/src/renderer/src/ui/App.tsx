@@ -36,6 +36,20 @@ const importTypes: readonly FieldDataType[] = [
   'json',
 ];
 
+function getPdfConfidence(preview: TabularFilePreview | null) {
+  if (!preview) return null;
+  const metadata = preview.object.metadata;
+  const level = metadata?.confidenceLevel;
+  const score = metadata?.confidence;
+  if (
+    preview.adapterKind !== 'pdf' ||
+    (level !== 'high' && level !== 'medium') ||
+    typeof score !== 'number'
+  )
+    return null;
+  return { level, score } as const;
+}
+
 export function App() {
   const [session, setSession] = useState<ProjectSession | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +70,7 @@ export function App() {
     preview: TabularFilePreview | null;
   } | null>(null);
   const [tabularFieldTypes, setTabularFieldTypes] = useState<Record<string, FieldDataType>>({});
+  const [mediumConfidenceConfirmed, setMediumConfidenceConfirmed] = useState(false);
 
   async function refreshRecents() {
     try {
@@ -221,6 +236,7 @@ export function App() {
       if (!result) return;
       const firstObject = result.objects[0];
       if (!firstObject) throw new Error('No importable object was found in this file.');
+      setMediumConfidenceConfirmed(false);
       setPendingTabularImport({
         ...result,
         selectedExternalKey: firstObject.externalKey,
@@ -244,6 +260,7 @@ export function App() {
         hasHeader,
       );
       setPendingTabularImport((current) => (current ? { ...current, preview } : current));
+      setMediumConfidenceConfirmed(false);
       setTabularFieldTypes(
         Object.fromEntries(
           preview.columns.map((column) => [column.physicalName, column.inferredType]),
@@ -265,8 +282,10 @@ export function App() {
       const result = await window.obDavi.commitTabularImport(
         pendingTabularImport.importId,
         tabularFieldTypes,
+        mediumConfidenceConfirmed,
       );
       setPendingTabularImport(null);
+      setMediumConfidenceConfirmed(false);
       setWarning(result.relinkWarning);
       await refreshDatasets();
     } catch (reason) {
@@ -281,10 +300,14 @@ export function App() {
     try {
       await window.obDavi.cancelTabularImport(pendingTabularImport.importId);
       setPendingTabularImport(null);
+      setMediumConfidenceConfirmed(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not cancel this import.');
     }
   }
+
+  const pdfConfidence = getPdfConfidence(pendingTabularImport?.preview ?? null);
+  const needsMediumConfidenceConfirmation = pdfConfidence?.level === 'medium';
 
   return (
     <div className="app-shell">
@@ -572,6 +595,7 @@ export function App() {
                               : current,
                           )
                         }
+                        onClick={() => setMediumConfidenceConfirmed(false)}
                         disabled={busy}
                       >
                         {pendingTabularImport.objects.map((object) => (
@@ -603,6 +627,32 @@ export function App() {
                   </div>
                   {pendingTabularImport.preview && (
                     <>
+                      {pdfConfidence?.level === 'high' && (
+                        <p className="hint" role="status">
+                          High-confidence text table ({Math.round(pdfConfidence.score * 100)}%).
+                          Preview the values before importing.
+                        </p>
+                      )}
+                      {needsMediumConfidenceConfirmation && (
+                        <div className="warning-banner" role="status">
+                          <p>
+                            Medium-confidence PDF extraction (
+                            {Math.round(pdfConfidence.score * 100)}%). Review the table carefully
+                            before importing.
+                          </p>
+                          <label className="checkbox-label">
+                            <input
+                              type="checkbox"
+                              checked={mediumConfidenceConfirmed}
+                              onChange={(event) =>
+                                setMediumConfidenceConfirmed(event.target.checked)
+                              }
+                              disabled={busy}
+                            />
+                            I reviewed this extracted table and confirm it is correct.
+                          </label>
+                        </div>
+                      )}
                       <div className="preview-table-wrap">
                         <table className="preview-table">
                           <thead>
@@ -655,7 +705,14 @@ export function App() {
                         ))}
                       </div>
                       <div className="actions">
-                        <button className="primary" onClick={commitTabularImport} disabled={busy}>
+                        <button
+                          className="primary"
+                          onClick={commitTabularImport}
+                          disabled={
+                            busy ||
+                            (needsMediumConfidenceConfirmation && !mediumConfidenceConfirmed)
+                          }
+                        >
                           {busy ? 'Importing…' : 'Import snapshot'}
                         </button>
                         <button className="secondary" onClick={cancelTabularImport}>
