@@ -75,6 +75,10 @@ Responsibilities:
 - never execute macros/VBA;
 - infer types from a representative sample plus full validation during snapshot.
 
+The first local workbook importer now discovers sheets, previews one selected sheet and streams its
+cached cell values into a tabular snapshot. Workbook parsing currently loads the workbook in the
+Electron main process; large-workbook worker isolation and memory profiling remain release work.
+
 ## Delimited text adapter
 
 CSV/TSV:
@@ -102,6 +106,11 @@ Candidate discovery:
 - top-level object containing multiple table-like arrays → multiple candidates;
 - nested objects → flatten/keep JSON options;
 - arrays inside rows → explode/keep JSON options.
+
+The first local JSON importer discovers a root array or non-empty top-level arrays as separate
+objects. JSONL/NDJSON records are read line-by-line. Nested objects and arrays are preserved as JSON
+cell values for later preparation; they are not flattened in this iteration. A standard JSON document
+is parsed in memory, so large-document worker isolation and memory profiling remain release work.
 
 ## Parquet adapter
 

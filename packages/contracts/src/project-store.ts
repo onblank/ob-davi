@@ -1,5 +1,9 @@
 import type { FieldDataType, ProjectMetadata, SourceAdapterKind } from '@obdavi/domain';
-import type { DelimitedTextPreview, ImportedDataset } from './source-adapter.js';
+import type {
+  DelimitedTextPreview,
+  ImportedDataset,
+  TabularFilePreview,
+} from './source-adapter.js';
 
 export interface ProjectStore {
   create(path: string, name: string): Promise<ProjectMetadata>;
@@ -9,6 +13,12 @@ export interface ProjectStore {
   getMetadata(): Promise<ProjectMetadata | null>;
   importDelimitedFile(
     preview: DelimitedTextPreview,
+    fieldTypes: Readonly<Record<string, FieldDataType>>,
+    rows: AsyncIterable<readonly (string | null)[]>,
+    signal?: AbortSignal,
+  ): Promise<ImportedDataset>;
+  importTabularFile(
+    preview: TabularFilePreview,
     fieldTypes: Readonly<Record<string, FieldDataType>>,
     rows: AsyncIterable<readonly (string | null)[]>,
     signal?: AbortSignal,
