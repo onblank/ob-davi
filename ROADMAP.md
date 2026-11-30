@@ -80,7 +80,7 @@ contents intact when sources are unavailable.
       portable snapshot. Cached spreadsheet values are used without executing formulas or macros.
       JSONL/NDJSON streams line-by-line; nested values remain JSON for the preparation iteration.
       Excel workbooks and regular JSON documents are parsed in memory; worker isolation and large-file
-      memory profiling remain open. PR: pending.
+      memory profiling remain open. Stacked PR: #26 on #25.
 - [ ] **2.2b — Columnar file imports.** Add Parquet and Arrow/Feather with preserved source types and
       nested metadata, using bounded previews and streaming/native DuckDB paths.
 - [ ] **2.2c — Local database file imports.** Add read-only SQLite and DuckDB object discovery and
