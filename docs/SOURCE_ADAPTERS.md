@@ -114,11 +114,18 @@ is parsed in memory, so large-document worker isolation and memory profiling rem
 
 ## Parquet adapter
 
-Use DuckDB-native analytical import where possible. Preserve source column types and nested metadata safely.
+Supports `.parquet` and `.pq`. DuckDB reads Parquet directly for bounded schema/row previews and
+chunked import; the file is never converted to an intermediate CSV. Source column names and native
+type descriptions are retained in portable object metadata. OB-DaVi maps native primitive types to
+its field types and stores nested values as JSON so their structure survives the snapshot. Imports
+remain validate-first and transactional in the destination project.
 
 ## Arrow adapter
 
-Supports Arrow IPC/Feather. Use Apache Arrow JS for format handling and hand off a typed table/stream to the snapshot pipeline.
+Supports Arrow IPC and Feather (`.arrow`, `.ipc`, `.feather`) through Apache Arrow JS. Source names,
+types and nested schema metadata are retained; nested values are stored as JSON. Previews expose at
+most 100 rows. The current Apache Arrow file reader materializes the IPC file in memory; bounded
+memory/large Feather worker support remains open. No remote extension installation is required.
 
 ## SQLite adapter
 

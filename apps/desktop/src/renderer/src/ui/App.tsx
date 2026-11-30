@@ -30,7 +30,10 @@ const importTypes: readonly FieldDataType[] = [
   'decimal',
   'boolean',
   'date',
+  'time',
   'datetime',
+  'duration',
+  'json',
 ];
 
 export function App() {
@@ -422,7 +425,7 @@ export function App() {
                     Import CSV / TSV
                   </button>
                   <button className="secondary" onClick={beginTabularImport} disabled={busy}>
-                    Import Excel / JSON
+                    Import file
                   </button>
                 </div>
               </div>

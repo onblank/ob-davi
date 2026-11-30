@@ -1,8 +1,8 @@
 # OB-DaVi — Development Roadmap
 
 **Baseline:** `f4ace79` on `dev`. **Next:** integrate the open sequence #23 (1.2) → #24 (1.3) →
-#25 (2.1) → #26 (2.2a). Workbook/JSON import work is underway on `feature/excel-json-import` and
-remains stacked on that sequence until it reaches `dev`.
+#25 (2.1) → #26 (2.2a) → #27 (2.2b). Parquet/Arrow imports are implemented on
+`feature/parquet-arrow-import`, stacked on the preceding import PRs until the sequence reaches `dev`.
 
 ## Objective
 
@@ -81,8 +81,11 @@ contents intact when sources are unavailable.
       JSONL/NDJSON streams line-by-line; nested values remain JSON for the preparation iteration.
       Excel workbooks and regular JSON documents are parsed in memory; worker isolation and large-file
       memory profiling remain open. Stacked PR: #26 on #25.
-- [ ] **2.2b — Columnar file imports.** Add Parquet and Arrow/Feather with preserved source types and
-      nested metadata, using bounded previews and streaming/native DuckDB paths.
+- [ ] **2.2b — Columnar file imports.** Implemented on `feature/parquet-arrow-import`; keep open
+      until integrated and validated on `dev`. Parquet reads through DuckDB with a bounded preview
+      and chunked import. Arrow IPC/Feather retains source schema metadata and nested values, with a
+      bounded preview, but the current Arrow JS file reader materializes the source in memory; large
+      Feather worker/memory coverage remains open. PR #27 is stacked on #26.
 - [ ] **2.2c — Local database file imports.** Add read-only SQLite and DuckDB object discovery and
       snapshot selected tables/views. Validate project metadata before treating any DuckDB file as an
       OB-DaVi project.
