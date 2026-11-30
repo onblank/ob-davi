@@ -127,6 +127,16 @@ types and nested schema metadata are retained; nested values are stored as JSON.
 most 100 rows. The current Apache Arrow file reader materializes the IPC file in memory; bounded
 memory/large Feather worker support remains open. No remote extension installation is required.
 
+## PDF adapter
+
+Supports local text-based PDFs only. PDF.js extracts positioned text, groups it into row/table
+candidates and scores alignment, row consistency, density, header plausibility and column type
+consistency. Every importable candidate is previewed; low-confidence candidates are blocked, and
+medium-confidence imports require an explicit confirmation after inspection. Image-only or scanned
+documents receive the v1 no-OCR explanation. Extraction is capped at 100 MB, 500 pages and 50,000
+text items per page; parsing currently runs in the Electron main process, so worker isolation and
+large-file memory profiling remain open.
+
 ## SQLite adapter
 
 Supports SQLite database files (`.sqlite`, `.sqlite3`, `.db`, `.db3`). Open the source with read-only

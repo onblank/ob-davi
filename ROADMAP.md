@@ -1,8 +1,8 @@
 # OB-DaVi — Development Roadmap
 
 **Baseline:** `f4ace79` on `dev`. **Next:** integrate the open sequence #23 (1.2) → #24 (1.3) →
-#25 (2.1) → #26 (2.2a) → #27 (2.2b) → #28 (2.2c). Local SQLite/DuckDB imports are implemented on
-`feature/local-db-file-imports`, stacked on the preceding import PRs until the sequence reaches `dev`.
+#25 (2.1) → #26 (2.2a) → #27 (2.2b) → #28 (2.2c) → #29 (2.2d). Text PDF imports are implemented
+on `feature/pdf-text-import`, stacked on the preceding import PRs until the sequence reaches `dev`.
 
 ## Objective
 
@@ -91,9 +91,13 @@ contents intact when sources are unavailable.
       read-only access mode; both discover tables/views, preview up to 100 rows and snapshot selected
       objects. DuckDB files are identified as OB-DaVi projects only after project identity and format
       version validation. Stacked PR: #28 on #27.
-- [ ] **2.2d — Text PDF imports.** Extract table candidates from text PDFs only; enforce the
-      [PDF confidence policy](docs/PDF_EXTRACTION.md) and never run OCR or publish low-confidence
-      tables.
+- [ ] **2.2d — Text PDF imports.** Implemented on `feature/pdf-text-import`; keep open until
+      integrated and validated on `dev`. PDF.js extracts positioned text, forms conservative table
+      candidates and scores alignment, row consistency, density, header plausibility and type
+      consistency. Every candidate is previewed; low confidence is blocked, medium confidence needs
+      explicit review confirmation, and scan-only input receives the no-OCR message. Inputs are
+      capped at 100 MB / 500 pages; worker isolation and large-file memory profiling remain open.
+      Stacked PR: #29 on #28.
 - [ ] **2.3 — Explicit database imports.** Verify PostgreSQL, MySQL/MariaDB and SQL Server with
       read-only access, correctly scoped discovery and secure machine-local profiles. Exercise revoked
       credentials, connection failure and cancellation under [the privacy rules](docs/NETWORK_AND_PRIVACY.md).

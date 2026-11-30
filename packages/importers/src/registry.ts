@@ -6,6 +6,7 @@ import { ArrowImporter } from './arrow/adapter.js';
 import { ParquetImporter } from './parquet/adapter.js';
 import { SqliteFileImporter } from './sqlite/adapter.js';
 import { DuckDbFileImporter } from './duckdb/adapter.js';
+import { PdfTableImporter } from './pdf/adapter.js';
 
 export class LocalTabularImporterRegistry implements TabularFileImporters {
   private readonly importers: readonly TabularFileImporter[] = [
@@ -15,6 +16,7 @@ export class LocalTabularImporterRegistry implements TabularFileImporters {
     new ArrowImporter(),
     new SqliteFileImporter(),
     new DuckDbFileImporter(),
+    new PdfTableImporter(),
   ];
 
   list(): readonly TabularFileImporter[] {
