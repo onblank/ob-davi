@@ -12,6 +12,11 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@obdavi/application": "workspace:*",
+    "@obdavi/contracts": "workspace:*",
+    "@obdavi/db-sqlite": "workspace:*",
+    "@obdavi/domain": "workspace:*",
+    "@obdavi/project-duckdb": "workspace:*",
     "date-fns": "4.4.0",
     "echarts": "6.1.0",
     "i18next": "26.4.2",

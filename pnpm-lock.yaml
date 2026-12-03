@@ -234,6 +234,21 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@obdavi/application':
+        specifier: workspace:*
+        version: link:../../packages/application
+      '@obdavi/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@obdavi/db-sqlite':
+        specifier: workspace:*
+        version: link:../../packages/db-sqlite
+      '@obdavi/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@obdavi/project-duckdb':
+        specifier: workspace:*
+        version: link:../../packages/project-duckdb
       date-fns:
         specifier: 4.4.0
         version: 4.4.0
@@ -290,19 +305,39 @@ importers:
         specifier: 1.5.6-r.1
         version: 1.5.6-r.1
 
-  packages/application: {}
+  packages/application:
+    dependencies:
+      '@obdavi/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@obdavi/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/contracts:
     dependencies:
+      '@obdavi/domain':
+        specifier: workspace:*
+        version: link:../domain
       zod:
         specifier: 4.6.5
         version: 4.6.5
 
   packages/db-sqlite:
     dependencies:
+      '@obdavi/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@obdavi/domain':
+        specifier: workspace:*
+        version: link:../domain
       better-sqlite3:
         specifier: 13.0.3
         version: 13.0.3
+    devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^9.6.0
+        version: 9.6.0
 
   packages/domain:
     dependencies:
@@ -354,6 +389,12 @@ importers:
       '@duckdb/node-api':
         specifier: 1.5.6-r.1
         version: 1.5.6-r.1
+      '@obdavi/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@obdavi/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/query-engine: {}
 
@@ -1703,6 +1744,12 @@ packages:
       }
     cpu: [arm64]
     os: [win32]
+
+  '@types/better-sqlite3@9.6.0':
+    resolution:
+      {
+        integrity: sha512-ZEEwBSgMu7GYJOynoagg5X9JbxfL6dTJDsgViJIqh67jV44kyOr9RXfmFjLK5rzC4MWssP06t9hu/JwGDnUbCg==,
+      }
 
   '@types/cacheable-request@6.0.3':
     resolution:
@@ -5858,6 +5905,10 @@ snapshots:
 
   '@turbo/windows-arm64@2.11.2':
     optional: true
+
+  '@types/better-sqlite3@9.6.0':
+    dependencies:
+      '@types/node': 26.6.3
 
   '@types/cacheable-request@6.0.3':
     dependencies:
