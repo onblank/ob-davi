@@ -1,7 +1,8 @@
 # OB-DaVi — Development Roadmap
 
-**Baseline:** `f4ace79` on `dev`. **Next:** integrate PR #23 (1.2) into `dev`; 1.3 is stacked on
-that open project-lifecycle branch and awaits its own PR review.
+**Baseline:** `f4ace79` on `dev`. **Next:** integrate the open sequence #23 (1.2) → #24 (1.3) →
+#25 (2.1) → #26 (2.2a) → #27 (2.2b) → #28 (2.2c) → #29 (2.2d). Text PDF imports are implemented
+on `feature/pdf-text-import`, stacked on the preceding import PRs until the sequence reaches `dev`.
 
 ## Objective
 
@@ -58,11 +59,45 @@ contents intact when sources are unavailable.
 ## [ ] Phase 2 — Source acquisition and snapshot refresh
 
 - [ ] **2.1 — First import journey.** Start with CSV/TSV. Discover, preview and infer fields, allow
-      type correction, and commit an immutable snapshot. Verify cancellation, invalid inputs and that
-      the project opens with its snapshot after the original file is removed.
-- [ ] **2.2 — Remaining file adapters.** Add and verify Excel, JSON/JSONL/NDJSON,
-      Parquet, Arrow/Feather, SQLite and DuckDB, plus text PDF. Cover multi-object discovery and apply
-      the [PDF confidence policy](docs/PDF_EXTRACTION.md) before publishing extracted results.
+      type correction, and commit an immutable snapshot. Implemented on `feature/csv-import-snapshot`;
+      keep open until integrated and validated on `dev`. The desktop now lets the user choose CSV/TSV,
+      detect or override the delimiter, choose whether the first row contains headers and confirm
+      UTF-8 or Windows-1252 text. The preview is capped at 100 rows, suggests field types and allows
+      correction. The full file streams into a raw string table and a typed prepared table in one
+      DuckDB transaction; failed casts, malformed row widths or user cancellation roll back the entire
+      import. Cancellation now aborts the streaming pipeline and rolls back the DuckDB transaction.
+      The local SQLite profile stores the absolute source path for future explicit relinking; it never
+      enters the `.obdavi` file. Tests import a real CSV, remove the original, reopen the portable
+      project and read its saved values. Parser tests cover delimiter/header handling, inferred types
+      and Windows-1252 fallback. A DuckDB integration test cancels during row streaming and verifies
+      that both raw tables and dataset metadata are rolled back. PR #25 is stacked on #24.
+- [ ] **2.2 — Remaining file adapters.** Deliver the documented local file formats as verified
+      import journeys. The adapters share multi-object discovery, bounded previews, immutable
+      snapshots and local-only source relinking.
+- [ ] **2.2a — Workbook and JSON imports.** Implemented on `feature/excel-json-import`; keep open
+      until integrated and validated on `dev`. The desktop now discovers workbook sheets and JSON
+      table candidates, previews a selected object, infers/corrects field types and imports it as a
+      portable snapshot. Cached spreadsheet values are used without executing formulas or macros.
+      JSONL/NDJSON streams line-by-line; nested values remain JSON for the preparation iteration.
+      Excel workbooks and regular JSON documents are parsed in memory; worker isolation and large-file
+      memory profiling remain open. Stacked PR: #26 on #25.
+- [ ] **2.2b — Columnar file imports.** Implemented on `feature/parquet-arrow-import`; keep open
+      until integrated and validated on `dev`. Parquet reads through DuckDB with a bounded preview
+      and chunked import. Arrow IPC/Feather retains source schema metadata and nested values, with a
+      bounded preview, but the current Arrow JS file reader materializes the source in memory; large
+      Feather worker/memory coverage remains open. PR #27 is stacked on #26.
+- [ ] **2.2c — Local database file imports.** Implemented on `feature/local-db-file-imports`; keep
+      open until integrated and validated on `dev`. SQLite opens read-only/query-only and DuckDB uses
+      read-only access mode; both discover tables/views, preview up to 100 rows and snapshot selected
+      objects. DuckDB files are identified as OB-DaVi projects only after project identity and format
+      version validation. Stacked PR: #28 on #27.
+- [ ] **2.2d — Text PDF imports.** Implemented on `feature/pdf-text-import`; keep open until
+      integrated and validated on `dev`. PDF.js extracts positioned text, forms conservative table
+      candidates and scores alignment, row consistency, density, header plausibility and type
+      consistency. Every candidate is previewed; low confidence is blocked, medium confidence needs
+      explicit review confirmation, and scan-only input receives the no-OCR message. Inputs are
+      capped at 100 MB / 500 pages; worker isolation and large-file memory profiling remain open.
+      Stacked PR: #29 on #28.
 - [ ] **2.3 — Explicit database imports.** Verify PostgreSQL, MySQL/MariaDB and SQL Server with
       read-only access, correctly scoped discovery and secure machine-local profiles. Exercise revoked
       credentials, connection failure and cancellation under [the privacy rules](docs/NETWORK_AND_PRIVACY.md).

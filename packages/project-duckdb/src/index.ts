@@ -1,5 +1,10 @@
-import type { ProjectStore } from '@obdavi/contracts';
-import { normalizeProjectName, type ProjectMetadata } from '@obdavi/domain';
+import type {
+  ImportedDataset,
+  DelimitedTextPreview,
+  ProjectStore,
+  TabularFilePreview,
+} from '@obdavi/contracts';
+import { normalizeProjectName, type FieldDataType, type ProjectMetadata } from '@obdavi/domain';
 import { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
 import { randomUUID } from 'node:crypto';
 import { link, readdir, realpath, rm, stat, readFile } from 'node:fs/promises';
@@ -126,6 +131,246 @@ export class DuckDbProjectStore implements ProjectStore {
   async getMetadata(): Promise<ProjectMetadata | null> {
     if (!this.connection) return null;
     return this.readAndValidateMetadata();
+  }
+
+  async importDelimitedFile(
+    preview: DelimitedTextPreview,
+    fieldTypes: Readonly<Record<string, FieldDataType>>,
+    rows: AsyncIterable<readonly (string | null)[]>,
+    signal?: AbortSignal,
+  ): Promise<ImportedDataset> {
+    return this.importTabularFile(
+      {
+        adapterKind: 'delimited_text',
+        displayName: preview.displayName,
+        fileSize: preview.fileSize,
+        modifiedAt: preview.modifiedAt,
+        object: {
+          externalKey: 'file',
+          displayName: preview.displayName,
+          kind: 'file_table',
+          ordinal: 0,
+          metadata: {
+            delimiter: preview.delimiter,
+            encoding: preview.encoding,
+            hasHeader: preview.hasHeader,
+          },
+        },
+        fieldKeys: preview.columns.map((column) => column.physicalName),
+        hasHeader: preview.hasHeader,
+        columns: preview.columns,
+        rows: preview.rows,
+        truncated: preview.truncated,
+      },
+      fieldTypes,
+      rows,
+      signal,
+    );
+  }
+
+  async importTabularFile(
+    preview: TabularFilePreview,
+    fieldTypes: Readonly<Record<string, FieldDataType>>,
+    rows: AsyncIterable<readonly (string | null)[]>,
+    signal?: AbortSignal,
+  ): Promise<ImportedDataset> {
+    const connection = this.requireConnection();
+    const metadata = await this.readAndValidateMetadata();
+    const sourceId = randomUUID();
+    const sourceObjectId = randomUUID();
+    const datasetId = randomUUID();
+    const rawName = `raw_${sourceId.replaceAll('-', '')}`;
+    const preparedName = `data_${datasetId.replaceAll('-', '')}`;
+    const rawRelation = `obdavi_raw.${rawName}`;
+    const preparedRelation = `obdavi_data.${preparedName}`;
+    const columns = validateImportColumns(preview, fieldTypes);
+    const columnDefinitions = columns
+      .map((column) => `${quoteIdentifier(column.physicalName)} VARCHAR`)
+      .join(', ');
+
+    await connection.run('BEGIN TRANSACTION');
+    try {
+      await connection.run(
+        `CREATE TABLE ${quoteIdentifier('obdavi_raw')}.${quoteIdentifier(rawName)} (${columnDefinitions})`,
+      );
+      let rowCount = 0;
+      let batch: Array<readonly (string | null)[]> = [];
+      const batchSize = Math.max(1, Math.min(100, Math.floor(10000 / columns.length)));
+      const insertBatch = async () => {
+        if (batch.length === 0) return;
+        const rowPlaceholder = `(${columns.map(() => '?').join(', ')})`;
+        const valuesPlaceholder = batch.map(() => rowPlaceholder).join(', ');
+        const values = batch.flatMap((row) => row);
+        await connection.run(
+          `INSERT INTO ${quoteIdentifier('obdavi_raw')}.${quoteIdentifier(rawName)} VALUES ${valuesPlaceholder}`,
+          values,
+        );
+        rowCount += batch.length;
+        batch = [];
+      };
+
+      for await (const row of rows) {
+        signal?.throwIfAborted();
+        if (row.length !== columns.length)
+          throw new Error(
+            'The source file no longer matches the reviewed column structure. Preview it again.',
+          );
+        batch.push(row);
+        if (batch.length >= batchSize) await insertBatch();
+      }
+      await insertBatch();
+      if (rowCount === 0) throw new Error('The selected file has no data rows to import.');
+
+      for (const column of columns) {
+        const sqlType = duckDbType(column.dataType);
+        const invalidResult = await connection.runAndReadAll(
+          `SELECT COUNT(*)::UBIGINT FROM ${quoteIdentifier('obdavi_raw')}.${quoteIdentifier(rawName)}
+           WHERE ${quoteIdentifier(column.physicalName)} IS NOT NULL
+             AND TRY_CAST(${quoteIdentifier(column.physicalName)} AS ${sqlType}) IS NULL`,
+        );
+        const invalidCount = Number(invalidResult.getRowsJS()[0]?.[0] ?? 0);
+        if (invalidCount > 0)
+          throw new Error(
+            `Column “${column.displayName}” has ${invalidCount} value(s) that cannot be converted to ${column.dataType}. Change its type or correct the source file.`,
+          );
+      }
+
+      const preparedColumns = columns
+        .map(
+          (column) =>
+            `CAST(${quoteIdentifier(column.physicalName)} AS ${duckDbType(column.dataType)}) AS ${quoteIdentifier(column.physicalName)}`,
+        )
+        .join(', ');
+      await connection.run(
+        `CREATE TABLE ${quoteIdentifier('obdavi_data')}.${quoteIdentifier(preparedName)} AS
+         SELECT ${preparedColumns} FROM ${quoteIdentifier('obdavi_raw')}.${quoteIdentifier(rawName)}`,
+      );
+
+      const now = new Date().toISOString();
+      const datasetName = normalizeProjectName(preview.object.displayName) || 'Imported dataset';
+      await connection.run(
+        `INSERT INTO obdavi_model.sources
+         (id, adapter_kind, display_name, portable_hint, source_fingerprint, snapshot_revision, imported_at, created_at, updated_at)
+         VALUES (?, CAST(? AS obdavi_model.source_adapter_kind), ?, ?, NULL, 1, ?, ?, ?)`,
+        [sourceId, preview.adapterKind, preview.displayName, preview.displayName, now, now, now],
+      );
+      const allowedObjectKinds = new Set([
+        'sheet',
+        'table',
+        'view',
+        'json_table',
+        'pdf_table',
+        'file_table',
+      ]);
+      if (!allowedObjectKinds.has(preview.object.kind))
+        throw new Error('The selected source object has an unsupported kind.');
+      await connection.run(
+        `INSERT INTO obdavi_model.source_objects
+         (id, source_id, external_key, display_name, object_kind, ordinal, metadata_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, CAST(? AS obdavi_model.source_object_kind), ?, CAST(? AS JSON), ?, ?)`,
+        [
+          sourceObjectId,
+          sourceId,
+          preview.object.externalKey,
+          preview.object.displayName,
+          preview.object.kind,
+          preview.object.ordinal,
+          JSON.stringify(preview.object.metadata ?? {}),
+          now,
+          now,
+        ],
+      );
+      await connection.run(
+        `INSERT INTO obdavi_model.datasets
+         (id, source_object_id, name, raw_relation_name, prepared_relation_name, row_count, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [datasetId, sourceObjectId, datasetName, rawRelation, preparedRelation, rowCount, now, now],
+      );
+      for (let index = 0; index < columns.length; index += 1) {
+        const column = columns[index];
+        if (!column) continue;
+        await connection.run(
+          `INSERT INTO obdavi_model.fields
+           (id, dataset_id, source_field_key, physical_name, display_name, data_type, semantic_role, nullable, ordinal, inference_confidence, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, CAST(? AS obdavi_model.field_data_type), CAST(? AS obdavi_model.field_semantic_role), ?, ?, ?, ?, ?)`,
+          [
+            randomUUID(),
+            datasetId,
+            column.physicalName,
+            column.physicalName,
+            column.displayName,
+            column.dataType,
+            column.dataType === 'integer' || column.dataType === 'decimal'
+              ? 'measure'
+              : 'dimension',
+            column.nullable,
+            index,
+            column.confidence,
+            now,
+            now,
+          ],
+        );
+      }
+      await connection.run('UPDATE obdavi_meta.project SET updated_at = ? WHERE id = ?', [
+        now,
+        metadata.id,
+      ]);
+      signal?.throwIfAborted();
+      await connection.run('COMMIT');
+      return {
+        datasetId,
+        sourceId,
+        name: datasetName,
+        rowCount,
+        fields: columns.map((column) => ({
+          physicalName: column.physicalName,
+          displayName: column.displayName,
+          dataType: column.dataType,
+          confidence: column.confidence,
+          nullable: column.nullable,
+        })),
+      };
+    } catch (error) {
+      await connection.run('ROLLBACK').catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async listImportedDatasets(): Promise<ImportedDataset[]> {
+    const connection = this.requireConnection();
+    const result = await connection.runAndReadAll(
+      `SELECT id::VARCHAR, source_object_id::VARCHAR, name, row_count::VARCHAR
+       FROM obdavi_model.datasets ORDER BY created_at, name`,
+    );
+    const datasets: ImportedDataset[] = [];
+    for (const row of result.getRowsJS()) {
+      const [datasetId, sourceObjectId, name, rowCount] = row;
+      if (!datasetId || !sourceObjectId || !name) continue;
+      const sourceResult = await connection.runAndReadAll(
+        'SELECT source_id::VARCHAR FROM obdavi_model.source_objects WHERE id = ?',
+        [String(sourceObjectId)],
+      );
+      const sourceId = String(sourceResult.getRowsJS()[0]?.[0] ?? '');
+      const fieldResult = await connection.runAndReadAll(
+        `SELECT physical_name, display_name, data_type::VARCHAR, inference_confidence, nullable
+         FROM obdavi_model.fields WHERE dataset_id = ? ORDER BY ordinal`,
+        [String(datasetId)],
+      );
+      datasets.push({
+        datasetId: String(datasetId),
+        sourceId,
+        name: String(name),
+        rowCount: Number(rowCount ?? 0),
+        fields: fieldResult.getRowsJS().map((field) => ({
+          physicalName: String(field[0]),
+          displayName: String(field[1]),
+          dataType: String(field[2]) as FieldDataType,
+          confidence: Number(field[3] ?? 0),
+          nullable: Boolean(field[4]),
+        })),
+      });
+    }
+    return datasets;
   }
 
   private async openDatabase(filePath: string): Promise<void> {
@@ -313,4 +558,64 @@ export class DuckDbProjectStore implements ProjectStore {
       cause: error,
     });
   }
+}
+
+type ImportColumn = DelimitedTextPreview['columns'][number] & {
+  readonly dataType: FieldDataType;
+};
+
+function validateImportColumns(
+  preview: DelimitedTextPreview | TabularFilePreview,
+  fieldTypes: Readonly<Record<string, FieldDataType>>,
+): ImportColumn[] {
+  if (preview.columns.length === 0 || preview.columns.length > 512)
+    throw new Error('The selected file must contain between 1 and 512 columns.');
+  const allowedTypes = new Set<FieldDataType>([
+    'string',
+    'integer',
+    'decimal',
+    'boolean',
+    'date',
+    'time',
+    'datetime',
+    'duration',
+    'json',
+  ]);
+  const names = new Set(preview.columns.map((column) => column.physicalName));
+  if (Object.keys(fieldTypes).some((name) => !names.has(name)))
+    throw new Error('The import type selection does not match the previewed columns.');
+  return preview.columns.map((column) => {
+    if (!/^column_\d{3}$/u.test(column.physicalName))
+      throw new Error('The import preview contains an invalid physical column name.');
+    const dataType = fieldTypes[column.physicalName] ?? column.inferredType;
+    if (!allowedTypes.has(dataType)) throw new Error('The selected field type is not supported.');
+    return { ...column, dataType };
+  });
+}
+
+function duckDbType(dataType: FieldDataType): string {
+  switch (dataType) {
+    case 'string':
+      return 'VARCHAR';
+    case 'integer':
+      return 'BIGINT';
+    case 'decimal':
+      return 'DECIMAL(38, 10)';
+    case 'boolean':
+      return 'BOOLEAN';
+    case 'date':
+      return 'DATE';
+    case 'time':
+      return 'TIME';
+    case 'datetime':
+      return 'TIMESTAMP';
+    case 'duration':
+      return 'INTERVAL';
+    case 'json':
+      return 'JSON';
+  }
+}
+
+function quoteIdentifier(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`;
 }
