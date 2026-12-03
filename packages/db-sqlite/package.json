@@ -20,7 +20,7 @@
   "dependencies": {
     "@obdavi/contracts": "workspace:*",
     "@obdavi/domain": "workspace:*",
-    "better-sqlite3": "13.0.3"
+    "better-sqlite3": "13.2.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0"
