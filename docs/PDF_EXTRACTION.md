@@ -14,6 +14,12 @@ Using PDF.js:
 6. infer potential header row;
 7. show preview before import.
 
+The initial local adapter groups horizontal text items into visual rows, splits cells at horizontal
+gaps, and evaluates contiguous table candidates on each page. It accepts only candidates with at
+least three rows and two columns, and caps input at 100 MB / 500 pages / 50,000 text items per page.
+These conservative limits reduce accidental heavy parsing; extraction currently runs in the Electron
+main process and materializes page text before import.
+
 ## Confidence
 
 Recommended weighted score:
@@ -39,3 +45,8 @@ If reliable text items are absent and the PDF appears image/scanned, show:
 > This PDF does not contain reliable text-based tabular data. Scanned documents require OCR, which is not supported in OB-DaVi v1.
 
 Never return guessed nonsense just to claim PDF support.
+
+The desktop exposes high/medium candidate confidence. A medium candidate requires a separate
+review checkbox before the main process will commit it; low candidates are not importable. A PDF
+with text but no candidate meeting the minimum threshold is rejected with an explanation rather
+than showing arbitrary text as a table.

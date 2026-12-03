@@ -1,5 +1,5 @@
-import type { ProjectMetadata } from '@obdavi/domain';
-import type { ProjectRecentsStore, RecentProject } from '@obdavi/contracts';
+import type { ProjectMetadata, SourceAdapterKind } from '@obdavi/domain';
+import type { ProjectRecentsStore, RecentProject, SourceRelinksStore } from '@obdavi/contracts';
 import Database from 'better-sqlite3';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -24,7 +24,7 @@ interface StoredRecentProject {
   readonly is_pinned: number;
 }
 
-export class SqliteLocalState implements ProjectRecentsStore {
+export class SqliteLocalState implements ProjectRecentsStore, SourceRelinksStore {
   private database: Database.Database | null = null;
 
   constructor(
@@ -120,6 +120,30 @@ export class SqliteLocalState implements ProjectRecentsStore {
     this.requireDatabase()
       .prepare('DELETE FROM recent_projects WHERE project_id = ?')
       .run(projectId);
+  }
+
+  async recordSourceRelink(
+    projectId: string,
+    sourceId: string,
+    adapterKind: SourceAdapterKind,
+    localLocator: string,
+  ): Promise<void> {
+    this.requireDatabase()
+      .prepare(
+        `INSERT INTO source_relinks (project_id, source_id, adapter_kind, local_locator_json, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(project_id, source_id) DO UPDATE SET
+           adapter_kind = excluded.adapter_kind,
+           local_locator_json = excluded.local_locator_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        projectId,
+        sourceId,
+        adapterKind,
+        JSON.stringify({ path: resolve(localLocator) }),
+        new Date().toISOString(),
+      );
   }
 
   private async applyMigrations(database: Database.Database): Promise<void> {

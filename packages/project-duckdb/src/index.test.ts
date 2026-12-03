@@ -1,4 +1,5 @@
 import { DuckDBInstance } from '@duckdb/node-api';
+import { DelimitedTextImporter, JsonImporter } from '@obdavi/importers';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -51,6 +52,21 @@ async function getTableCount(filePath: string, tableName: string): Promise<numbe
   }
 }
 
+async function getSchemaTableCount(filePath: string, schema: string): Promise<number> {
+  const instance = await DuckDBInstance.create(filePath, { access_mode: 'READ_ONLY' });
+  const connection = await instance.connect();
+  try {
+    const result = await connection.runAndReadAll(
+      'SELECT COUNT(*)::INTEGER FROM information_schema.tables WHERE table_schema = ?',
+      [schema],
+    );
+    return Number(result.getRowsJS()[0]?.[0] ?? 0);
+  } finally {
+    connection.closeSync();
+    instance.closeSync();
+  }
+}
+
 afterEach(async () => {
   await Promise.all(stores.splice(0).map((store) => store.close()));
   await Promise.all(
@@ -94,6 +110,180 @@ describe('DuckDbProjectStore', () => {
       otherProfile.open(copiedPath, 'c7076c62-b5a8-48a0-9296-9650760bc5bd'),
     ).rejects.toThrow(/different project/iu);
     expect(await otherProfile.getMetadata()).toEqual(created);
+  });
+
+  it('commits a typed delimited snapshot atomically and lists it after reopening', async () => {
+    const directory = await createTemporaryDirectory();
+    const projectPath = join(directory, 'sales.obdavi');
+    const sourcePath = join(directory, 'orders.csv');
+    await writeFile(sourcePath, 'Product,Quantity\nTea,2\nCoffee,5\n');
+    const store = createStore();
+    await store.create(projectPath, 'Sales');
+    const importer = new DelimitedTextImporter();
+    const preview = await importer.preview(sourcePath);
+
+    const imported = await store.importDelimitedFile(
+      preview,
+      { column_001: 'string', column_002: 'integer' },
+      importer.streamRows(sourcePath, {
+        delimiter: preview.delimiter,
+        hasHeader: preview.hasHeader,
+        columnCount: preview.columns.length,
+        fileSize: preview.fileSize,
+        modifiedAt: preview.modifiedAt,
+        encoding: preview.encoding,
+      }),
+    );
+    expect(imported.rowCount).toBe(2);
+    expect(imported.fields.map((field) => field.dataType)).toEqual(['string', 'integer']);
+    await rm(sourcePath);
+    await store.close();
+
+    const reopened = createStore();
+    await reopened.open(projectPath);
+    expect(await reopened.listImportedDatasets()).toMatchObject([
+      {
+        datasetId: imported.datasetId,
+        sourceId: imported.sourceId,
+        name: 'orders',
+        rowCount: 2,
+        fields: [
+          { displayName: 'Product', dataType: 'string' },
+          { displayName: 'Quantity', dataType: 'integer' },
+        ],
+      },
+    ]);
+    await reopened.close();
+    const storedProject = await DuckDBInstance.create(projectPath, { access_mode: 'READ_ONLY' });
+    const connection = await storedProject.connect();
+    try {
+      const relationName = `data_${imported.datasetId.replaceAll('-', '')}`;
+      const rows = await connection.runAndReadAll(
+        `SELECT column_001, column_002 FROM obdavi_data."${relationName}" ORDER BY column_002`,
+      );
+      expect(rows.getRowsJS()).toEqual([
+        ['Tea', 2n],
+        ['Coffee', 5n],
+      ]);
+    } finally {
+      connection.closeSync();
+      storedProject.closeSync();
+    }
+  });
+
+  it('commits a selected JSON object as a portable typed snapshot', async () => {
+    const directory = await createTemporaryDirectory();
+    const projectPath = join(directory, 'json-project.obdavi');
+    const sourcePath = join(directory, 'orders.json');
+    await writeFile(sourcePath, JSON.stringify({ orders: [{ item: 'Tea', quantity: 2 }] }));
+    const store = createStore();
+    await store.create(projectPath, 'JSON Import');
+    const importer = new JsonImporter();
+    const [object] = await importer.discoverObjects(sourcePath);
+    const preview = await importer.previewObject(sourcePath, object!);
+    const imported = await store.importTabularFile(
+      preview,
+      { column_001: 'string', column_002: 'integer' },
+      importer.streamRows(sourcePath, preview),
+    );
+    expect(imported.name).toBe('orders');
+    expect(imported.rowCount).toBe(1);
+    await store.close();
+
+    const instance = await DuckDBInstance.create(projectPath, { access_mode: 'READ_ONLY' });
+    const connection = await instance.connect();
+    try {
+      const source = await connection.runAndReadAll(
+        `SELECT s.adapter_kind::VARCHAR, o.external_key, o.object_kind::VARCHAR, d.name
+         FROM obdavi_model.sources s
+         JOIN obdavi_model.source_objects o ON o.source_id = s.id
+         JOIN obdavi_model.datasets d ON d.source_object_id = o.id`,
+      );
+      expect(source.getRowsJS()).toEqual([['json', '$.orders', 'json_table', 'orders']]);
+      const relation = `data_${imported.datasetId.replaceAll('-', '')}`;
+      const rows = await connection.runAndReadAll(
+        `SELECT column_001, column_002 FROM obdavi_data."${relation}"`,
+      );
+      expect(rows.getRowsJS()).toEqual([['Tea', 2n]]);
+    } finally {
+      connection.closeSync();
+      instance.closeSync();
+    }
+  });
+
+  it('rolls back an import when selected types cannot represent source values', async () => {
+    const directory = await createTemporaryDirectory();
+    const projectPath = join(directory, 'invalid-import.obdavi');
+    const store = createStore();
+    await store.create(projectPath, 'Invalid Import');
+    const preview = {
+      displayName: 'invalid',
+      fileSize: 8,
+      modifiedAt: 1,
+      encoding: 'utf-8',
+      encodingFallback: false,
+      delimiter: ',',
+      hasHeader: true,
+      columns: [
+        {
+          physicalName: 'column_001',
+          displayName: 'Count',
+          inferredType: 'integer',
+          confidence: 1,
+          nullable: false,
+        },
+      ],
+      rows: [['not-a-number']],
+      truncated: false,
+    } as const;
+    async function* rows() {
+      yield ['not-a-number'] as const;
+    }
+
+    await expect(
+      store.importDelimitedFile(preview, { column_001: 'integer' }, rows()),
+    ).rejects.toThrow(/cannot be converted/iu);
+    expect(await store.listImportedDatasets()).toEqual([]);
+  });
+
+  it('rolls back raw tables and metadata when an import is cancelled while streaming', async () => {
+    const directory = await createTemporaryDirectory();
+    const projectPath = join(directory, 'cancelled-import.obdavi');
+    const store = createStore();
+    await store.create(projectPath, 'Cancelled Import');
+    const preview = {
+      displayName: 'cancelled',
+      fileSize: 8,
+      modifiedAt: 1,
+      encoding: 'utf-8',
+      encodingFallback: false,
+      delimiter: ',',
+      hasHeader: true,
+      columns: [
+        {
+          physicalName: 'column_001',
+          displayName: 'Name',
+          inferredType: 'string',
+          confidence: 1,
+          nullable: false,
+        },
+      ],
+      rows: [['First']],
+      truncated: false,
+    } as const;
+    const controller = new AbortController();
+    async function* rows() {
+      yield ['First'] as const;
+      controller.abort();
+      yield ['Second'] as const;
+    }
+
+    await expect(
+      store.importDelimitedFile(preview, { column_001: 'string' }, rows(), controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await store.listImportedDatasets()).toEqual([]);
+    await store.close();
+    expect(await getSchemaTableCount(projectPath, 'obdavi_raw')).toBe(0);
   });
 
   it('upgrades a valid existing project by applying only missing migrations', async () => {
