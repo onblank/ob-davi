@@ -18,6 +18,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@obdavi/domain": "workspace:*",
     "zod": "4.6.5"
   }
 }
