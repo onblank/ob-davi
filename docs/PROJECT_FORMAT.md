@@ -39,6 +39,11 @@ of the file keeps the same identity. The desktop stores recent project paths and
 machine-specific preferences in `userData/obdavi-local.sqlite`; these paths are never written into
 the `.obdavi` file and are not exposed by the renderer's recents API.
 
+For imported file sources, the portable project stores source identity, display name, format/import
+settings, raw snapshot values, typed prepared data and field metadata. The selected absolute file path
+is stored in the local SQLite `source_relinks` table only. Deleting or moving the source file does not
+remove or invalidate the committed snapshot.
+
 When a recent path no longer exists, the desktop asks the user to locate the moved project and
 checks that its UUID matches the recent item before switching the active project. Choosing a
 different file leaves the current project open. Removing a recent item only removes the local
