@@ -5,3 +5,4 @@ export * from './transformations.js';
 export * from './formulas.js';
 export * from './visualizations.js';
 export * from './dashboards.js';
+export * from './project.js';

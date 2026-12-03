@@ -101,6 +101,11 @@ main {
   justify-content: space-between;
   margin-bottom: 28px;
 }
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .eyebrow {
   text-transform: uppercase;
   letter-spacing: 0.12em;
@@ -180,6 +185,19 @@ h1 {
   border: 1px solid var(--border);
   background: white;
   color: var(--text);
+}
+.primary:disabled,
+.secondary:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+.error-banner {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid #b42318;
+  border-radius: 10px;
+  background: #fff1f0;
+  color: #7a271a;
 }
 .source-card {
   padding: 26px;

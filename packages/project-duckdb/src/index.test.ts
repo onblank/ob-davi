@@ -1,0 +1,168 @@
+import { DuckDBInstance } from '@duckdb/node-api';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DuckDbProjectStore } from './index.js';
+
+const migrationsDirectory = fileURLToPath(new URL('../migrations/', import.meta.url));
+const temporaryDirectories: string[] = [];
+const stores: DuckDbProjectStore[] = [];
+
+async function createTemporaryDirectory(): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'obdavi-project-'));
+  temporaryDirectories.push(directory);
+  return directory;
+}
+
+function createStore(migrationPath = migrationsDirectory): DuckDbProjectStore {
+  const store = new DuckDbProjectStore(migrationPath);
+  stores.push(store);
+  return store;
+}
+
+async function getMigrationCount(filePath: string): Promise<number> {
+  const instance = await DuckDBInstance.create(filePath, { access_mode: 'READ_ONLY' });
+  const connection = await instance.connect();
+  try {
+    const result = await connection.runAndReadAll(
+      'SELECT COUNT(*)::INTEGER FROM obdavi_meta.migrations',
+    );
+    return Number(result.getRowsJS()[0]?.[0] ?? 0);
+  } finally {
+    connection.closeSync();
+    instance.closeSync();
+  }
+}
+
+async function getTableCount(filePath: string, tableName: string): Promise<number> {
+  const instance = await DuckDBInstance.create(filePath, { access_mode: 'READ_ONLY' });
+  const connection = await instance.connect();
+  try {
+    const result = await connection.runAndReadAll(
+      'SELECT COUNT(*)::INTEGER FROM information_schema.tables WHERE table_schema = ? AND table_name = ?',
+      ['obdavi_meta', tableName],
+    );
+    return Number(result.getRowsJS()[0]?.[0] ?? 0);
+  } finally {
+    connection.closeSync();
+    instance.closeSync();
+  }
+}
+
+afterEach(async () => {
+  await Promise.all(stores.splice(0).map((store) => store.close()));
+  await Promise.all(
+    temporaryDirectories
+      .splice(0)
+      .map((directory) => rm(directory, { recursive: true, force: true })),
+  );
+});
+
+describe('DuckDbProjectStore', () => {
+  it('creates a portable project, applies every migration, and reopens it with the same identity', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'sales.obdavi');
+    const creator = createStore();
+    const created = await creator.create(filePath, '  Sales  ');
+    await creator.close();
+
+    expect(created.name).toBe('Sales');
+    expect(created.formatVersion).toBe(1);
+    expect(created.id).toMatch(/^[0-9a-f-]{36}$/iu);
+    expect(await getMigrationCount(filePath)).toBe(11);
+
+    const reopened = await createStore().open(filePath);
+    expect(reopened).toEqual(created);
+  });
+
+  it('upgrades a valid existing project by applying only missing migrations', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'existing.obdavi');
+    const oldMigrationsDirectory = join(directory, 'old-migrations');
+    await mkdir(oldMigrationsDirectory);
+    for (const name of ['001_initials.sql', '002_functions.sql', '003_project.sql']) {
+      await cp(join(migrationsDirectory, name), join(oldMigrationsDirectory, name));
+    }
+
+    const creator = createStore(oldMigrationsDirectory);
+    const created = await creator.create(filePath, 'Existing');
+    await creator.close();
+    expect(await getMigrationCount(filePath)).toBe(3);
+
+    const reopened = await createStore().open(filePath);
+    expect(reopened).toEqual(created);
+    expect(await getMigrationCount(filePath)).toBe(11);
+  });
+
+  it('rejects damaged input without changing it or closing the current project', async () => {
+    const directory = await createTemporaryDirectory();
+    const validPath = join(directory, 'valid.obdavi');
+    const invalidPath = join(directory, 'damaged.obdavi');
+    const activeStore = createStore();
+    const activeProject = await activeStore.create(validPath, 'Valid');
+    const damagedBytes = Buffer.from('not a DuckDB project');
+    await writeFile(invalidPath, damagedBytes);
+
+    await expect(activeStore.open(invalidPath)).rejects.toThrow();
+    expect(await readFile(invalidPath)).toEqual(damagedBytes);
+    expect(await activeStore.getMetadata()).toEqual(activeProject);
+  });
+
+  it('rolls back a failed migration and keeps the previously active project usable', async () => {
+    const directory = await createTemporaryDirectory();
+    const activePath = join(directory, 'active.obdavi');
+    const candidatePath = join(directory, 'candidate.obdavi');
+    const failingMigrationsDirectory = join(directory, 'failing-migrations');
+    await mkdir(failingMigrationsDirectory);
+    for (const filename of await readdir(migrationsDirectory)) {
+      if (filename.endsWith('.sql'))
+        await cp(join(migrationsDirectory, filename), join(failingMigrationsDirectory, filename));
+    }
+    await writeFile(
+      join(failingMigrationsDirectory, '012_broken.sql'),
+      'CREATE TABLE obdavi_meta.should_rollback (id INTEGER); INVALID SQL;',
+    );
+
+    const activeStore = createStore();
+    const activeProject = await activeStore.create(activePath, 'Active');
+    const candidateCreator = createStore();
+    await candidateCreator.create(candidatePath, 'Candidate');
+    await candidateCreator.close();
+
+    await expect(
+      new DuckDbProjectStore(failingMigrationsDirectory).open(candidatePath),
+    ).rejects.toThrow(/migration 12/iu);
+    expect(await getMigrationCount(candidatePath)).toBe(11);
+    expect(await getTableCount(candidatePath, 'should_rollback')).toBe(0);
+    expect(await activeStore.getMetadata()).toEqual(activeProject);
+  });
+
+  it('refuses a project format from a newer app without migrating it', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'future.obdavi');
+    const creator = createStore();
+    await creator.create(filePath, 'Future');
+    await creator.close();
+
+    const instance = await DuckDBInstance.create(filePath);
+    const connection = await instance.connect();
+    await connection.run('UPDATE obdavi_meta.project SET format_version = 2');
+    connection.closeSync();
+    instance.closeSync();
+
+    await expect(createStore().open(filePath)).rejects.toThrow(/newer than this app supports/iu);
+    expect(await getMigrationCount(filePath)).toBe(11);
+  });
+
+  it('does not overwrite an existing file when project creation is cancelled by a path collision', async () => {
+    const directory = await createTemporaryDirectory();
+    const filePath = join(directory, 'existing.obdavi');
+    const originalBytes = Buffer.from('keep this file');
+    await writeFile(filePath, originalBytes);
+
+    await expect(createStore().create(filePath, 'Replacement')).rejects.toThrow();
+    expect(await readFile(filePath)).toEqual(originalBytes);
+  });
+});

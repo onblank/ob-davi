@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ProjectSession } from '@obdavi/contracts';
 import obDaviLogo from '../../assets/brand/ob-davi-logo.svg';
 import poweredBy from '../../assets/brand/powered-by-onblank.svg';
 
@@ -17,16 +18,34 @@ const sources = [
 ];
 
 export function App() {
-  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [session, setSession] = useState<ProjectSession | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   async function createProject() {
-    const path = await window.obDavi.chooseProjectToCreate();
-    if (path) setProjectPath(path);
+    setError(null);
+    setBusy(true);
+    try {
+      const result = await window.obDavi.createProject();
+      if (result) setSession(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not create the project.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function openProject() {
-    const path = await window.obDavi.chooseProjectToOpen();
-    if (path) setProjectPath(path);
+    setError(null);
+    setBusy(true);
+    try {
+      const result = await window.obDavi.openProject();
+      if (result) setSession(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not open the project.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -61,12 +80,30 @@ export function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">Local-first data workspace</p>
-            <h1>{projectPath ? 'Project ready' : 'Welcome to OB-DaVi'}</h1>
+            <h1>{session ? session.project.name : 'Welcome to OB-DaVi'}</h1>
           </div>
-          <span className="offline-pill">Local project</span>
+          <div className="topbar-actions">
+            {session && (
+              <>
+                <button className="secondary" onClick={openProject} disabled={busy}>
+                  Open project
+                </button>
+                <button className="primary" onClick={createProject} disabled={busy}>
+                  New project
+                </button>
+              </>
+            )}
+            <span className="offline-pill">Local project</span>
+          </div>
         </header>
 
-        {!projectPath ? (
+        {error && (
+          <p className="error-banner" role="alert">
+            {error}
+          </p>
+        )}
+
+        {!session ? (
           <section className="welcome-grid">
             <article className="hero-card">
               <h2>Build dashboards from your own data.</h2>
@@ -75,10 +112,10 @@ export function App() {
                 project, prepare it, relate it and visualize it.
               </p>
               <div className="actions">
-                <button className="primary" onClick={createProject}>
+                <button className="primary" onClick={createProject} disabled={busy}>
                   Create project
                 </button>
-                <button className="secondary" onClick={openProject}>
+                <button className="secondary" onClick={openProject} disabled={busy}>
                   Open .obdavi
                 </button>
               </div>
@@ -102,7 +139,8 @@ export function App() {
               <p className="eyebrow">Dashboard canvas</p>
               <h2>No visualizations yet</h2>
               <p>Import a source, prepare datasets and drag fields into a visual.</p>
-              <code>{projectPath}</code>
+              <p>Project format v{session.project.formatVersion}</p>
+              <code>{session.path}</code>
             </article>
             <aside className="fields-placeholder">
               <h3>Data</h3>

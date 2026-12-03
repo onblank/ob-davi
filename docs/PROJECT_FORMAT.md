@@ -36,6 +36,14 @@ If a source cannot be found on another machine, the current project snapshot rem
 
 Authoring changes are persisted transactionally to `.obdavi`. The project is not a giant unsaved React document.
 
+The first project lifecycle implementation creates a DuckDB database at a temporary sibling path,
+applies the numbered SQL migrations transactionally, writes the project UUID/name/format metadata,
+closes the database, then publishes the completed file without replacing an existing path. Opening
+requires an existing non-empty `.obdavi` file, validates its project metadata and migration history,
+and applies only known missing migrations. Unsupported future formats, damaged files and migration
+errors are rejected; a failed open leaves the previously active project connected. Existing
+projects are never overwritten by Create.
+
 ## Save As
 
 `Save As` copies/creates a new valid project with a new project identity unless the operation explicitly means moving the same project.
