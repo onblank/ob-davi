@@ -77,6 +77,25 @@ describe('DuckDbProjectStore', () => {
     expect(reopened).toEqual(created);
   });
 
+  it('reopens a copied project under a different profile with its portable identity intact', async () => {
+    const directory = await createTemporaryDirectory();
+    const originalPath = join(directory, 'profile-one', 'sales.obdavi');
+    const copiedPath = join(directory, 'profile-two', 'sales.obdavi');
+    await mkdir(join(directory, 'profile-one'));
+    await mkdir(join(directory, 'profile-two'));
+    const creator = createStore();
+    const created = await creator.create(originalPath, 'Sales');
+    await creator.close();
+    await cp(originalPath, copiedPath);
+
+    const otherProfile = createStore();
+    expect(await otherProfile.open(copiedPath, created.id)).toEqual(created);
+    await expect(
+      otherProfile.open(copiedPath, 'c7076c62-b5a8-48a0-9296-9650760bc5bd'),
+    ).rejects.toThrow(/different project/iu);
+    expect(await otherProfile.getMetadata()).toEqual(created);
+  });
+
   it('upgrades a valid existing project by applying only missing migrations', async () => {
     const directory = await createTemporaryDirectory();
     const filePath = join(directory, 'existing.obdavi');

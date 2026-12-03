@@ -1,16 +1,19 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { stat } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import { CreateProject, OpenProject } from '@obdavi/application';
 import type { ProjectSession } from '@obdavi/contracts';
 import { DuckDbProjectStore } from '@obdavi/project-duckdb';
+import { SqliteLocalState } from '@obdavi/db-sqlite';
+import { z } from 'zod';
 
 const projectStore = new DuckDbProjectStore(
   app.isPackaged
     ? join(process.resourcesPath, 'project-migrations')
     : resolve(app.getAppPath(), '../../packages/project-duckdb/migrations'),
 );
-const createProjectUseCase = new CreateProject(projectStore);
-const openProjectUseCase = new OpenProject(projectStore);
+let localState: SqliteLocalState | null = null;
+const projectIdSchema = z.string().uuid();
 
 function ensureProjectExtension(filePath: string): string {
   const extension = extname(filePath);
@@ -47,7 +50,19 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const localMigrationsDirectory = app.isPackaged
+    ? join(process.resourcesPath, 'local-migrations')
+    : resolve(app.getAppPath(), '../../packages/db-sqlite/migrations');
+  localState = new SqliteLocalState(
+    join(app.getPath('userData'), 'obdavi-local.sqlite'),
+    localMigrationsDirectory,
+  );
+  await localState.open();
+
+  const createProjectUseCase = new CreateProject(projectStore, localState);
+  const openProjectUseCase = new OpenProject(projectStore, localState);
+
   ipcMain.handle('app:get-version', () => app.getVersion());
   ipcMain.handle('project:create', async (): Promise<ProjectSession | null> => {
     const result = await dialog.showSaveDialog({
@@ -58,7 +73,12 @@ app.whenReady().then(() => {
     if (result.canceled || !result.filePath) return null;
     const path = ensureProjectExtension(result.filePath);
     const name = basename(path, extname(path)).trim() || 'Untitled project';
-    return { path, project: await createProjectUseCase.execute(path, name) };
+    const projectResult = await createProjectUseCase.execute(path, name);
+    return {
+      path,
+      project: projectResult.project,
+      recentWarning: projectResult.recentWarning,
+    };
   });
   ipcMain.handle('project:open', async (): Promise<ProjectSession | null> => {
     const result = await dialog.showOpenDialog({
@@ -67,7 +87,44 @@ app.whenReady().then(() => {
     });
     const path = result.filePaths[0];
     if (result.canceled || !path) return null;
-    return { path, project: await openProjectUseCase.execute(path) };
+    const resultForProject = await openProjectUseCase.execute(path);
+    return {
+      path,
+      project: resultForProject.project,
+      recentWarning: resultForProject.recentWarning,
+    };
+  });
+  ipcMain.handle('project:list-recent', () => requireLocalState().list());
+  ipcMain.handle('project:remove-recent', async (_event, projectId: unknown) => {
+    const parsedProjectId = projectIdSchema.parse(projectId);
+    await requireLocalState().remove(parsedProjectId);
+  });
+  ipcMain.handle('project:open-recent', async (_event, projectId: unknown) => {
+    const parsedProjectId = projectIdSchema.parse(projectId);
+    const recents = requireLocalState();
+    const recentPath = await recents.findPath(parsedProjectId);
+    if (!recentPath) return null;
+
+    let path = recentPath;
+    try {
+      const fileInfo = await stat(recentPath);
+      if (!fileInfo.isFile()) throw new Error('Recent project path is not a file.');
+    } catch {
+      const selection = await dialog.showOpenDialog({
+        title: 'Locate moved OB-DaVi project',
+        properties: ['openFile'],
+        filters: [{ name: 'OB-DaVi Project', extensions: ['obdavi'] }],
+      });
+      if (selection.canceled || !selection.filePaths[0]) return null;
+      path = selection.filePaths[0];
+    }
+
+    const resultForProject = await openProjectUseCase.execute(path, parsedProjectId);
+    return {
+      path,
+      project: resultForProject.project,
+      recentWarning: resultForProject.recentWarning,
+    };
   });
 
   createMainWindow();
@@ -78,7 +135,13 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   void projectStore.close();
+  void localState?.close();
 });
+
+function requireLocalState(): SqliteLocalState {
+  if (!localState) throw new Error('Local application data is not ready.');
+  return localState;
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

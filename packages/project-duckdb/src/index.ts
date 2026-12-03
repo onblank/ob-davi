@@ -72,7 +72,7 @@ export class DuckDbProjectStore implements ProjectStore {
     }
   }
 
-  async open(filePath: string): Promise<ProjectMetadata> {
+  async open(filePath: string, expectedProjectId?: string): Promise<ProjectMetadata> {
     const normalizedPath = resolve(filePath);
     this.assertProjectExtension(normalizedPath);
 
@@ -91,7 +91,11 @@ export class DuckDbProjectStore implements ProjectStore {
     try {
       await candidate.openDatabase(canonicalPath);
       await candidate.assertMigrationLedgerExists();
-      await candidate.readAndValidateMetadata();
+      const existingMetadata = await candidate.readAndValidateMetadata();
+      if (expectedProjectId && existingMetadata.id !== expectedProjectId)
+        throw new Error(
+          'The selected file is a different project and cannot replace this recent item.',
+        );
       await candidate.migrateActiveProject();
       const metadata = await candidate.readAndValidateMetadata();
       await this.close();
@@ -300,7 +304,9 @@ export class DuckDbProjectStore implements ProjectStore {
   private asProjectOpenError(error: unknown, filePath: string): Error {
     if (
       error instanceof Error &&
-      /^(This file|This project|Project migration|Could not apply)/u.test(error.message)
+      /^(This file|This project|The selected file|Project migration|Could not apply)/u.test(
+        error.message,
+      )
     )
       return error;
     return new Error(`Could not open OB-DaVi project “${basename(filePath)}”.`, {

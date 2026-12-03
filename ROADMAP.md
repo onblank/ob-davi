@@ -1,6 +1,7 @@
 # OB-DaVi — Development Roadmap
 
-**Baseline:** `f4ace79` on `dev`. **Next:** 1.2, create and reopen a portable project through the app.
+**Baseline:** `f4ace79` on `dev`. **Next:** integrate PR #23 (1.2) into `dev`; 1.3 is stacked on
+that open project-lifecycle branch and awaits its own PR review.
 
 ## Objective
 
@@ -42,9 +43,14 @@ network. The [v1 scope](docs/V1_SCOPE.md) defines the supported product capabili
       damaged files, path collisions, future format rejection and transactional migration rollback.
       Type checks and the Electron desktop build pass; keep this item open until the PR is integrated
       and validated on `dev`.
-- [ ] **1.3 — Local settings and relocation.** Reopen a copied project on another machine/profile.
-      Verify recents, explicit relinking and the separation of portable project data from local
-      settings, credentials and machine paths.
+- [ ] **1.3 — Local settings and relocation.** Implemented on `feature/local-project-recent-relocation`;
+      keep open until integrated and validated on `dev`. Machine-local SQLite now owns recent project
+      paths, copied projects retain their portable UUID, and a missing recent path prompts the user
+      to locate the moved `.obdavi` file; its UUID is checked before switching the active project.
+      Recent removal never deletes the project. Local schema upgrades and per-profile recents are
+      covered by tests. The renderer receives no local path from the recents API. Source connection
+      relinking remains for 2.3/2.4, after source profiles and imported snapshots exist; no source
+      relink UI is claimed by this iteration. Stacked PR: #24.
 
 **Exit:** an actual project opens after restart, relocation and supported upgrades, with its
 contents intact when sources are unavailable.
