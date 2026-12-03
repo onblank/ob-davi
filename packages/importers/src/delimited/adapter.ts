@@ -294,7 +294,7 @@ export function inferFieldType(values: readonly (string | null)[]): {
     ? 'boolean'
     : allMatch(/^[+-]?\d+$/u)
       ? 'integer'
-      : allMatch(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu)
+      : allMatch(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu)
         ? 'decimal'
         : allMatch(/^\d{4}-\d{2}-\d{2}$/u) && present.every(isValidDate)
           ? 'date'
